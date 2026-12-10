@@ -1,0 +1,170 @@
+{
+  "summary": {
+    "root_package": "pypi/requests@2.32.3",
+    "root_repo": "github.com/psf/requests",
+    "root_scorecard": 7.7,
+    "total_dependencies_analyzed": 4,
+    "scorecard_evaluated_dependencies": 3,
+    "scorecard_coverage_pct": 75.0,
+    "missing_data_breakdown": {
+      "no_repo_mapping": 0,
+      "unindexed_by_scorecard": 1
+    },
+    "mean_dependency_scorecard": 8.8,
+    "worst_link_dependency": {
+      "package": "idna@3.20.0",
+      "depth": 1,
+      "repo": "github.com/kjd/idna",
+      "scorecard": 8.7,
+      "osv_vulns": 0
+    },
+    "depth_decayed_inherited_risk_0_to_10": 1.2,
+    "total_osv_vulnerabilities": 4
+  },
+  "nodes": [
+    {
+      "system": "pypi",
+      "name": "requests",
+      "version": "2.32.3",
+      "depth": 0,
+      "relation": "SELF",
+      "repo": "github.com/psf/requests",
+      "osv_vulns": 4,
+      "scorecard": {
+        "status": "evaluated",
+        "score": 7.7,
+        "date": "2026-11-30",
+        "checks": {
+          "Maintained": 3,
+          "Dangerous-Workflow": 10,
+          "Code-Review": 10,
+          "Security-Policy": 10,
+          "Binary-Artifacts": 10,
+          "Token-Permissions": 10,
+          "Pinned-Dependencies": 5,
+          "CII-Best-Practices": 0,
+          "Packaging": 10,
+          "License": 10,
+          "Fuzzing": 10,
+          "Signed-Releases": 0,
+          "SAST": 10
+        }
+      }
+    },
+    {
+      "system": "pypi",
+      "name": "certifi",
+      "version": "2026.10.23",
+      "depth": 1,
+      "relation": "DIRECT",
+      "repo": "github.com/certifi/python-certifi",
+      "osv_vulns": 0,
+      "scorecard": {
+        "status": "unindexed_by_scorecard",
+        "score": null,
+        "checks": {}
+      }
+    },
+    {
+      "system": "pypi",
+      "name": "charset-normalizer",
+      "version": "3.5.2",
+      "depth": 1,
+      "relation": "DIRECT",
+      "repo": "github.com/jawah/charset_normalizer",
+      "osv_vulns": 0,
+      "scorecard": {
+        "status": "evaluated",
+        "score": 9,
+        "date": "2026-12-08T07:25:10Z",
+        "checks": {
+          "Dependency-Update-Tool": 10,
+          "Code-Review": 3,
+          "Maintained": 10,
+          "Security-Policy": 10,
+          "Binary-Artifacts": 10,
+          "Dangerous-Workflow": 10,
+          "Token-Permissions": 10,
+          "Pinned-Dependencies": 8,
+          "CII-Best-Practices": 5,
+          "SAST": 10,
+          "Fuzzing": 10,
+          "Packaging": 10,
+          "Vulnerabilities": 10,
+          "License": 10,
+          "Signed-Releases": 10,
+          "Branch-Protection": 8,
+          "CI-Tests": 10,
+          "Contributors": 6
+        }
+      }
+    },
+    {
+      "system": "pypi",
+      "name": "idna",
+      "version": "3.20.0",
+      "depth": 1,
+      "relation": "DIRECT",
+      "repo": "github.com/kjd/idna",
+      "osv_vulns": 0,
+      "scorecard": {
+        "status": "evaluated",
+        "score": 8.7,
+        "date": "2026-12-10T03:44:28Z",
+        "checks": {
+          "Code-Review": 3,
+          "Dependency-Update-Tool": 10,
+          "Maintained": 10,
+          "Security-Policy": 10,
+          "Binary-Artifacts": 10,
+          "Token-Permissions": 10,
+          "Dangerous-Workflow": 10,
+          "Pinned-Dependencies": 9,
+          "Vulnerabilities": 10,
+          "CII-Best-Practices": 0,
+          "License": 10,
+          "SAST": 4,
+          "Fuzzing": 10,
+          "Packaging": 10,
+          "Signed-Releases": 8,
+          "CI-Tests": 9,
+          "Contributors": 10
+        }
+      }
+    },
+    {
+      "system": "pypi",
+      "name": "urllib3",
+      "version": "2.8.0",
+      "depth": 1,
+      "relation": "DIRECT",
+      "repo": "github.com/urllib3/urllib3",
+      "osv_vulns": 0,
+      "scorecard": {
+        "status": "evaluated",
+        "score": 8.7,
+        "date": "2026-12-06T07:09:53Z",
+        "checks": {
+          "Code-Review": 8,
+          "Dependency-Update-Tool": 10,
+          "Maintained": 10,
+          "Security-Policy": 10,
+          "Dangerous-Workflow": 10,
+          "Binary-Artifacts": 10,
+          "Pinned-Dependencies": 8,
+          "Token-Permissions": 10,
+          "CII-Best-Practices": 5,
+          "Vulnerabilities": 10,
+          "Signed-Releases": 2,
+          "License": 10,
+          "SAST": 10,
+          "Fuzzing": 10,
+          "Branch-Protection": 5,
+          "Packaging": 10,
+          "CI-Tests": 10,
+          "Contributors": 10
+        }
+      }
+    }
+  ]
+}

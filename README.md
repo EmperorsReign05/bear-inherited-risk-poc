@@ -1,18 +1,26 @@
 # BEAR Proof-of-Concept: Inherited Supply Chain Risk Analyzer
 
-A zero-dependency Python 3 prototype built to explore the core data-pipeline and metric design questions for **OpenSSF BEAR (Measuring Inherited Supply Chain Risk)**.
+A zero-dependency Python 3 prototype built to explore the data-pipeline and measurement gaps behind **OpenSSF BEAR (Measuring Inherited Supply Chain Risk)**.
 
-It resolves dependency trees via `deps.dev` (or ingests local **Syft** CycloneDX/SPDX SBOMs), enriches every node with **OpenSSF Scorecard** check vectors and **OSV.dev** vulnerability counts, explicitly partitions missing upstream metadata, and compares multiple risk-aggregation models.
+## Key Result (`express_bear.json`)
 
-## Usage
+In the saved run for **`npm/express@4.21.1`** (capped at `--limit 35`: 1 root + 34 sampled dependencies up to `--max-depth 3`):
+
+* **Root OpenSSF Scorecard:** **8.9** (`github.com/expressjs/express`)
+* **Worst dependency two hops away (`depth=2`):** **`ee-first@1.1.1`** (`github.com/jonathanong/ee-first`) scored **2.0** (`Maintained: 0`, `Code-Review: 0`, `SAST: 0`) — alongside direct dependency `escape-html@1.0.3` (`depth=1`), which also scored **2.0**.
+* **Scorecard coverage:** **33 of 34** sampled dependencies evaluated (**97.1%**); 1 direct dependency (`jshttp/fresh`) returned HTTP 404 (`unindexed_by_scorecard`).
+* **Mean dependency Scorecard:** **5.27**, with **9 OSV advisories** across `qs@6.13.0` (5), `body-parser@1.20.3` (2), and `path-to-regexp@0.1.10` (2).
+
+By contrast, in the saved **`pypi/requests@2.32.3`** run (`requests_bear.json`), the root scored **7.7** while its 3 indexed dependencies averaged **8.8** — yet **`certifi`** (`github.com/certifi/python-certifi`), Python's root TLS trust store, was `unindexed_by_scorecard` (**3 of 4** dependencies covered, **75.0%**).
+
+## Usage & Offline Tests
 
 ```bash
-# Analyze a package dependency graph up to depth 3
-python bear_poc.py --system npm --package express --version 4.21.1 --max-depth 3 --out express_bear.json
+# Run offline unit tests (no network calls required)
+python -m unittest discover -v
 
-# Analyze a PyPI package
-python bear_poc.py --system pypi --package requests --version 2.32.3 --max-depth 3 --out requests_bear.json
+# Analyze a package dependency tree via deps.dev + Scorecard + OSV
+python bear_poc.py --system npm --package express --version 4.21.1 --max-depth 3 --limit 35 --out express_bear.json
 
-# Ingest a local Syft SBOM
-syft . -o cyclonedx-json > sbom.json
+# Ingest a local Syft CycloneDX or SPDX JSON SBOM
 python bear_poc.py --sbom sbom.json --out local_sbom_bear.json

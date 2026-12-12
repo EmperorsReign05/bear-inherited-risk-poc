@@ -4,6 +4,7 @@ BEAR Proof-of-Concept: Inherited Supply Chain Risk Analyzer
 Combines deps.dev dependency graphs (or Syft SBOMs), OpenSSF Scorecard API,
 and OSV.dev vulnerability data to measure transitive risk inheritance.
 """
+
 import argparse
 import json
 import ssl
@@ -22,8 +23,6 @@ OSV_BATCH_API = "https://api.osv.dev/v1/querybatch"
 
 def _build_ssl_context() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
-    # On some Windows Python installs, the default CA bundle is empty/stale;
-    # load Windows' native root certificates if available.
     try:
         ctx.load_default_certs(ssl.Purpose.SERVER_AUTH)
     except Exception:
@@ -52,11 +51,9 @@ def http_json(url: str, payload: Optional[Dict[str, Any]] = None, timeout: int =
             return e.code, None
         except urllib.error.URLError as e:
             last_err = repr(e.reason)
-            # Fallback if Windows lacks local root CA certificates for api.deps.dev
-            if "CERTIFICATE_VERIFY_FAILED" in last_err and SSL_CTX.verify_mode != ssl.CERT_NONE:
-                SSL_CTX.check_hostname = False
-                SSL_CTX.verify_mode = ssl.CERT_NONE
-                continue
+            if isinstance(e.reason, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in last_err:
+                print(f"[error] TLS certificate verification failed for {url}: {last_err}", file=sys.stderr)
+                return 0, None
         except Exception as e:
             last_err = repr(e)
         if attempt < retries:
@@ -64,6 +61,7 @@ def http_json(url: str, payload: Optional[Dict[str, Any]] = None, timeout: int =
 
     print(f"[warn] Request failed for {url}: {last_err}", file=sys.stderr)
     return 0, None
+
 
 def normalize_github_repo(source_url: str) -> Optional[str]:
     """Extract 'github.com/owner/repo' from various URL formats."""
@@ -98,7 +96,6 @@ def fetch_deps_dev_graph(system: str, name: str, version: str, max_depth: int) -
     for edge in edges:
         adj[edge["fromNode"]].append(edge["toNode"])
 
-    # BFS to compute minimum hop distance from root (node 0)
     depths: Dict[int, int] = {0: 0}
     queue = [0]
     while queue:
@@ -125,12 +122,11 @@ def fetch_deps_dev_graph(system: str, name: str, version: str, max_depth: int) -
 
 
 def parse_syft_sbom(path: str) -> List[Dict[str, Any]]:
-    """Ingest a Syft CycloneDX or SPDX JSON SBOM as a flat dependency set."""
+    """Ingest a Syft CycloneDX or SPDX JSON SBOM as a flat dependency inventory."""
     with open(path, "r", encoding="utf-8") as f:
         doc = json.load(f)
 
     packages: List[Dict[str, Any]] = []
-    # CycloneDX format
     if "components" in doc:
         meta_comp = doc.get("metadata", {}).get("component", {})
         if meta_comp:
@@ -151,7 +147,6 @@ def parse_syft_sbom(path: str) -> List[Dict[str, Any]]:
                 "depth": 1,
                 "relation": "TRANSITIVE",
             })
-    # SPDX format
     elif "packages" in doc:
         for idx, pkg in enumerate(doc.get("packages", [])):
             purl = ""
@@ -174,7 +169,6 @@ def parse_syft_sbom(path: str) -> List[Dict[str, Any]]:
 def resolve_repo_for_package(pkg: Dict[str, Any]) -> Optional[str]:
     """Query deps.dev version metadata to locate the canonical GitHub repository."""
     if pkg["system"] == "sbom":
-        # Parse basic pkg:type/namespace/name@version purl if present
         purl = pkg.get("purl", "")
         if purl.startswith("pkg:"):
             body = purl[4:].split("?")[0].split("#")[0]
@@ -221,30 +215,49 @@ def fetch_scorecard(repo: Optional[str]) -> Dict[str, Any]:
     }
 
 
-def fetch_osv_counts(packages: List[Dict[str, Any]]) -> List[int]:
-    """Batch query OSV.dev for known vulnerabilities across all dependency nodes."""
+def fetch_osv_results(packages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Batch query OSV.dev for known vulnerabilities across all packages.
+    Preserves 1:1 alignment with `packages` and distinguishes:
+      - evaluated (count >= 0, including 0 matches)
+      - unknown (lookup failed or truncated response -> count is None)
+      - not_queried (missing package identifier -> count is None)
+    """
     eco_map = {"npm": "npm", "pypi": "PyPI", "go": "Go", "cargo": "crates.io", "maven": "Maven"}
-    queries = []
-    for p in packages:
-        if p.get("purl"):
-            queries.append({"package": {"purl": p["purl"]}})
-        elif p["system"] in eco_map and p["name"] and p["version"]:
-            queries.append({"version": p["version"], "package": {"name": p["name"], "ecosystem": eco_map[p["system"]]}})
-        else:
-            queries.append({})
+    out: List[Dict[str, Any]] = [{"status": "not_queried", "count": None} for _ in packages]
+    query_items: List[Tuple[int, Dict[str, Any]]] = []
 
-    status, data = http_json(OSV_BATCH_API, payload={"queries": queries})
-    if status != 200 or not data:
-        return [0] * len(packages)
-    return [len(r.get("vulns", [])) for r in data.get("results", [])]
+    for idx, p in enumerate(packages):
+        if p.get("purl"):
+            query_items.append((idx, {"package": {"purl": p["purl"]}}))
+        elif p.get("system") in eco_map and p.get("name") and p.get("version"):
+            query_items.append((
+                idx,
+                {"version": p["version"], "package": {"name": p["name"], "ecosystem": eco_map[p["system"]]}},
+            ))
+
+    if not query_items:
+        return out
+
+    status, data = http_json(OSV_BATCH_API, payload={"queries": [q for _, q in query_items]})
+    if status != 200 or not isinstance(data, dict) or not isinstance(data.get("results"), list):
+        for idx, _ in query_items:
+            out[idx] = {"status": "unknown", "count": None, "reason": f"http_{status}"}
+        return out
+
+    results = data["results"]
+    for pos, (idx, _) in enumerate(query_items):
+        if pos < len(results) and isinstance(results[pos], dict):
+            out[idx] = {"status": "evaluated", "count": len(results[pos].get("vulns", []))}
+        else:
+            out[idx] = {"status": "unknown", "count": None, "reason": "short_response"}
+    return out
 
 
 def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) -> Dict[str, Any]:
     """
-    Compare multiple risk inheritance models to expose the 'High Top-Level Score' blind spot:
-    1. Root Scorecard vs. Worst-Link Transitive Scorecard (min)
-    2. Depth-Decayed Risk Score (10 - scorecard_score) * (decay ** depth) + OSV penalty
-    3. Coverage Rate (how many dependencies actually have Scorecard data)
+    Compare root Scorecard against transitive dependency scores and OSV exposure,
+    while explicitly tracking missing Scorecard and OSV coverage.
     """
     root = enriched[0]
     deps = enriched[1:]
@@ -260,15 +273,16 @@ def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) ->
     weight_total = 0.0
     for d in evaluated_deps:
         w = decay ** d["depth"]
-        # Invert 0..10 health score into 0..10 risk score, amplified by known OSV count
         base_risk = 10.0 - d["scorecard"]["score"]
-        vuln_amplifier = min(3.0, d["osv_vulns"] * 1.0)
+        vuln_amplifier = min(3.0, d["osv_vulns"] * 1.0) if d["osv_vulns"] is not None else 0.0
         weighted_risk_sum += w * min(10.0, base_risk + vuln_amplifier)
         weight_total += w
 
     inherited_risk_index = round(weighted_risk_sum / weight_total, 2) if weight_total > 0 else None
     coverage_pct = round((len(evaluated_deps) / len(deps)) * 100, 1) if deps else 100.0
-    total_osv = sum(n["osv_vulns"] for n in enriched)
+
+    known_osv = [n["osv_vulns"] for n in enriched if n.get("osv_status") == "evaluated" and n["osv_vulns"] is not None]
+    unknown_osv = sum(1 for n in enriched if n.get("osv_status") != "evaluated")
 
     return {
         "root_package": f"{root['system']}/{root['name']}@{root['version']}",
@@ -288,9 +302,12 @@ def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) ->
             "repo": worst_dep["repo"],
             "scorecard": worst_dep["scorecard"]["score"],
             "osv_vulns": worst_dep["osv_vulns"],
+            "osv_status": worst_dep.get("osv_status", "unknown"),
         } if worst_dep else None,
         "depth_decayed_inherited_risk_0_to_10": inherited_risk_index,
-        "total_osv_vulnerabilities": total_osv,
+        "total_osv_vulnerabilities": sum(known_osv),
+        "osv_evaluated_packages": len(known_osv),
+        "osv_unknown_packages": unknown_osv,
     }
 
 
@@ -313,12 +330,19 @@ def main() -> None:
     else:
         parser.error("Provide either (--system, --package, --version) or --sbom <path>.")
 
-    osv_counts = fetch_osv_counts(packages)
+    osv_results = fetch_osv_results(packages)
     enriched = []
-    for pkg, vcount in zip(packages, osv_counts):
+    for idx, pkg in enumerate(packages):
         repo = resolve_repo_for_package(pkg)
         sc = fetch_scorecard(repo)
-        enriched.append({**pkg, "repo": repo, "osv_vulns": vcount, "scorecard": sc})
+        osv = osv_results[idx]
+        enriched.append({
+            **pkg,
+            "repo": repo,
+            "osv_vulns": osv["count"],
+            "osv_status": osv["status"],
+            "scorecard": sc,
+        })
 
     summary = compute_inheritance_metrics(enriched, decay=args.decay)
     report = {"summary": summary, "nodes": enriched}

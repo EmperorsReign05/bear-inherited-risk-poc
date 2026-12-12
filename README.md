@@ -24,3 +24,12 @@ python bear_poc.py --system npm --package express --version 4.21.1 --max-depth 3
 
 # Ingest a local Syft CycloneDX or SPDX JSON SBOM
 python bear_poc.py --sbom sbom.json --out local_sbom_bear.json
+```
+
+## Current Scope & Limitations
+
+* **Package cap:** Live runs default to `--limit 35` nodes to stay polite to public APIs during prototyping.
+* **Flat SBOM mode:** `--sbom` reads CycloneDX/SPDX files as a flat component inventory (`depth=1`) rather than reconstructing transitive dependency edges.
+* **No stored edges:** Exported JSON files record enriched nodes and shortest-path `depth`, not the raw dependency edges.
+* **No GUAC integration:** Graph ingestion queries `deps.dev`, OpenSSF Scorecard, and OSV directly; GUAC is not integrated.
+* **Bundled JSON snapshots:** `express_bear.json` and `requests_bear.json` are saved snapshots from before the `osv_status` and partial-summary fields were added to `bear_poc.py`.

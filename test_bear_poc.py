@@ -71,7 +71,47 @@ class TestBearPoc(unittest.TestCase):
         self.assertEqual(summary["scorecard_evaluated_dependencies"], 33)
         self.assertEqual(summary["worst_link_dependency"]["scorecard"], 2)
         self.assertEqual(summary["osv_unknown_packages"], 0)
+        
+    def test_summary_returns_null_when_all_osv_lookups_fail(self) -> None:
+        enriched = [
+            {
+                "system": "npm", "name": "root", "version": "1.0.0", "depth": 0,
+                "repo": "github.com/org/root", "osv_vulns": None, "osv_status": "unknown",
+                "scorecard": {"status": "evaluated", "score": 8.0, "checks": {}},
+            },
+            {
+                "system": "npm", "name": "dep-a", "version": "1.0.0", "depth": 1,
+                "repo": "github.com/org/dep-a", "osv_vulns": None, "osv_status": "unknown",
+                "scorecard": {"status": "evaluated", "score": 4.0, "checks": {}},
+            },
+        ]
+        summary = bear_poc.compute_inheritance_metrics(enriched, decay=0.7)
+        self.assertIsNone(summary["total_osv_vulnerabilities"])
+        self.assertEqual(summary["osv_totals_scope"], "none_evaluated")
+        self.assertEqual(summary["inherited_risk_status"], "partial_osv_coverage")
 
+    def test_summary_marks_partial_osv_totals_and_risk(self) -> None:
+        enriched = [
+            {
+                "system": "npm", "name": "root", "version": "1.0.0", "depth": 0,
+                "repo": "github.com/org/root", "osv_vulns": 0, "osv_status": "evaluated",
+                "scorecard": {"status": "evaluated", "score": 8.0, "checks": {}},
+            },
+            {
+                "system": "npm", "name": "dep-a", "version": "1.0.0", "depth": 1,
+                "repo": "github.com/org/dep-a", "osv_vulns": 2, "osv_status": "evaluated",
+                "scorecard": {"status": "evaluated", "score": 5.0, "checks": {}},
+            },
+            {
+                "system": "npm", "name": "dep-b", "version": "1.0.0", "depth": 1,
+                "repo": "github.com/org/dep-b", "osv_vulns": None, "osv_status": "unknown",
+                "scorecard": {"status": "evaluated", "score": 3.0, "checks": {}},
+            },
+        ]
+        summary = bear_poc.compute_inheritance_metrics(enriched, decay=0.7)
+        self.assertEqual(summary["total_osv_vulnerabilities"], 2)
+        self.assertEqual(summary["osv_totals_scope"], "evaluated_packages_only")
+        self.assertEqual(summary["inherited_risk_status"], "partial_osv_coverage")
 
 if __name__ == "__main__":
     unittest.main()

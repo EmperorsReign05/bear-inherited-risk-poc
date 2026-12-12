@@ -271,18 +271,40 @@ def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) ->
 
     weighted_risk_sum = 0.0
     weight_total = 0.0
+    incomplete_osv_in_risk = False
     for d in evaluated_deps:
         w = decay ** d["depth"]
         base_risk = 10.0 - d["scorecard"]["score"]
-        vuln_amplifier = min(3.0, d["osv_vulns"] * 1.0) if d["osv_vulns"] is not None else 0.0
+        if d.get("osv_status") == "evaluated" and d["osv_vulns"] is not None:
+            vuln_amplifier = min(3.0, d["osv_vulns"] * 1.0)
+        else:
+            vuln_amplifier = 0.0
+            incomplete_osv_in_risk = True
         weighted_risk_sum += w * min(10.0, base_risk + vuln_amplifier)
         weight_total += w
 
     inherited_risk_index = round(weighted_risk_sum / weight_total, 2) if weight_total > 0 else None
+    if inherited_risk_index is None:
+        inherited_risk_status = "not_evaluated"
+    elif incomplete_osv_in_risk:
+        inherited_risk_status = "partial_osv_coverage"
+    else:
+        inherited_risk_status = "complete"
+
     coverage_pct = round((len(evaluated_deps) / len(deps)) * 100, 1) if deps else 100.0
 
     known_osv = [n["osv_vulns"] for n in enriched if n.get("osv_status") == "evaluated" and n["osv_vulns"] is not None]
     unknown_osv = sum(1 for n in enriched if n.get("osv_status") != "evaluated")
+
+    if not known_osv:
+        total_osv: Optional[int] = None
+        osv_totals_scope = "none_evaluated"
+    elif unknown_osv > 0:
+        total_osv = sum(known_osv)
+        osv_totals_scope = "evaluated_packages_only"
+    else:
+        total_osv = sum(known_osv)
+        osv_totals_scope = "all_packages"
 
     return {
         "root_package": f"{root['system']}/{root['name']}@{root['version']}",
@@ -305,11 +327,12 @@ def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) ->
             "osv_status": worst_dep.get("osv_status", "unknown"),
         } if worst_dep else None,
         "depth_decayed_inherited_risk_0_to_10": inherited_risk_index,
-        "total_osv_vulnerabilities": sum(known_osv),
+        "inherited_risk_status": inherited_risk_status,
+        "total_osv_vulnerabilities": total_osv,
+        "osv_totals_scope": osv_totals_scope,
         "osv_evaluated_packages": len(known_osv),
         "osv_unknown_packages": unknown_osv,
     }
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="BEAR Inherited Supply Chain Risk PoC")

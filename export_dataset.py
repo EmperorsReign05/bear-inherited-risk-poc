@@ -8,6 +8,7 @@ import json
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 
@@ -31,14 +32,43 @@ def extract_scorecard_fields(node: dict[str, Any]) -> tuple[float | None, str, s
     sc = node.get("scorecard")
     if isinstance(sc, dict):
         score = sc.get("score")
-        date = sc.get("date") or ""
+        date = sc.get("date") or sc.get("scan_date") or ""
         status = sc.get("status") or ("evaluated" if score is not None else "missing")
-        return (float(score) if score is not None else None, str(date), str(status))
+        return (float(score) if isinstance(score, (int, float)) else None, str(date), str(status))
 
     score = node.get("scorecard_score", sc)
     date = node.get("scorecard_date") or node.get("scan_date") or ""
     status = node.get("scorecard_status") or ("evaluated" if score is not None else "missing")
     return (float(score) if isinstance(score, (int, float)) else None, str(date), str(status))
+
+
+def extract_scorecard_checks(node: dict[str, Any]) -> list[tuple[str, int]]:
+    """Extract (check_name, score) pairs from flat or nested Scorecard payloads."""
+    raw_checks: Any = None
+    sc = node.get("scorecard")
+    if isinstance(sc, dict) and sc.get("checks") is not None:
+        raw_checks = sc.get("checks")
+    elif node.get("scorecard_checks") is not None:
+        raw_checks = node.get("scorecard_checks")
+    elif node.get("checks") is not None:
+        raw_checks = node.get("checks")
+
+    results: list[tuple[str, int]] = []
+    if isinstance(raw_checks, dict):
+        for name, val in raw_checks.items():
+            if isinstance(val, (int, float)):
+                results.append((str(name), int(val)))
+            elif isinstance(val, dict) and isinstance(val.get("score"), (int, float)):
+                results.append((str(name), int(val["score"])))
+    elif isinstance(raw_checks, list):
+        for item in raw_checks:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name") or item.get("check_name")
+            score = item.get("score", item.get("check_score"))
+            if name and isinstance(score, (int, float)):
+                results.append((str(name), int(score)))
+    return results
 
 
 def normalize_node(root_package: str, node: dict[str, Any]) -> dict[str, Any]:
@@ -51,7 +81,6 @@ def normalize_node(root_package: str, node: dict[str, Any]) -> dict[str, Any]:
     pkg_name = node.get("package") or node.get("name") or ""
     version = node.get("version") or ""
     if "@" in pkg_name and not version:
-        # Preserve scoped npm names like @types/node@1.0.0
         head, tail = pkg_name.rsplit("@", 1)
         if head:
             pkg_name, version = head, tail
@@ -62,20 +91,24 @@ def normalize_node(root_package: str, node: dict[str, Any]) -> dict[str, Any]:
         "package": pkg_name,
         "version": version,
         "depth": int(node.get("depth", 0)),
-        "repo": node.get("repo") or node.get("repository") or "",
+        "repo": (node.get("repo") or node.get("repository") or "").strip().lower(),
         "scorecard_score": score,
         "scorecard_date": scan_date,
         "scorecard_status": sc_status,
         "osv_status": osv_status,
         "osv_vulns": osv_vulns if isinstance(osv_vulns, int) else None,
+        "checks": extract_scorecard_checks(node),
     }
 
 
 def aggregate_snapshots(json_paths: list[Path]) -> dict[str, list[dict[str, Any]]]:
     roots_rows: list[dict[str, Any]] = []
     package_rows: list[dict[str, Any]] = []
+    monorepo_rows: list[dict[str, Any]] = []
     dep_to_roots: dict[tuple[str, str], dict[str, Any]] = {}
     depth_buckets: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    depth_ages: dict[int, list[int]] = defaultdict(list)
+    check_buckets: dict[tuple[int, str], list[int]] = defaultdict(list)
 
     for path in sorted(json_paths):
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -84,10 +117,39 @@ def aggregate_snapshots(json_paths: list[Path]) -> dict[str, list[dict[str, Any]
         root_pkg = summary.get("root_package") or path.stem
 
         normalized = [normalize_node(root_pkg, n) for n in nodes]
-        package_rows.extend(normalized)
 
         parsed_dates = [d for n in normalized if (d := parse_iso_date(n["scorecard_date"])) is not None]
+        ref_date = (
+            parse_iso_date(summary.get("generated_at"))
+            or parse_iso_date(summary.get("scan_date"))
+            or (max(parsed_dates) if parsed_dates else None)
+        )
         scan_span_days = (max(parsed_dates) - min(parsed_dates)).days if len(parsed_dates) >= 2 else ""
+
+        # Monorepo fan-in & repo-deduplicated mean Scorecard across dependencies (depth >= 1)
+        deps_only = [n for n in normalized if n["depth"] >= 1]
+        repo_to_pkgs: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for dep in deps_only:
+            if dep["repo"]:
+                repo_to_pkgs[dep["repo"]].append(dep)
+
+        deduped_scores: list[float] = []
+        for repo, members in sorted(repo_to_pkgs.items()):
+            member_scores = [m["scorecard_score"] for m in members if m["scorecard_score"] is not None]
+            if member_scores:
+                deduped_scores.append(member_scores[0])
+            if len(members) >= 2:
+                monorepo_rows.append(
+                    {
+                        "root_package": root_pkg,
+                        "repo": repo,
+                        "package_count": len(members),
+                        "scorecard_score": member_scores[0] if member_scores else "",
+                        "packages": "; ".join(sorted({m["package"] for m in members})),
+                    }
+                )
+
+        repo_deduped_mean = round(sum(deduped_scores) / len(deduped_scores), 2) if deduped_scores else ""
 
         roots_rows.append(
             {
@@ -95,9 +157,11 @@ def aggregate_snapshots(json_paths: list[Path]) -> dict[str, list[dict[str, Any]
                 "root_package": root_pkg,
                 "root_repo": summary.get("root_repo", ""),
                 "root_scorecard": summary.get("root_scorecard", ""),
-                "dependencies_analyzed": summary.get("total_dependencies_analyzed", max(len(normalized) - 1, 0)),
+                "dependencies_analyzed": summary.get("total_dependencies_analyzed", len(deps_only)),
+                "unique_dependency_repos": len(repo_to_pkgs),
                 "scorecard_coverage_pct": summary.get("scorecard_coverage_pct", ""),
                 "mean_dependency_scorecard": summary.get("mean_dependency_scorecard", ""),
+                "repo_deduped_mean_scorecard": repo_deduped_mean,
                 "total_osv_vulnerabilities": summary.get("total_osv_vulnerabilities", ""),
                 "osv_totals_scope": summary.get("osv_totals_scope", "legacy_snapshot"),
                 "scan_date_span_days": scan_span_days,
@@ -105,9 +169,20 @@ def aggregate_snapshots(json_paths: list[Path]) -> dict[str, list[dict[str, Any]
         )
 
         for row in normalized:
+            package_rows.append({k: v for k, v in row.items() if k != "checks"})
             depth_buckets[row["depth"]].append(row)
+
+            if ref_date is not None:
+                node_date = parse_iso_date(row["scorecard_date"])
+                if node_date is not None:
+                    depth_ages[row["depth"]].append(max(0, (ref_date - node_date).days))
+
+            for check_name, check_score in row["checks"]:
+                check_buckets[(row["depth"], check_name)].append(check_score)
+
             if row["depth"] == 0:
                 continue
+
             key = (row["system"], row["package"])
             entry = dep_to_roots.setdefault(
                 key,
@@ -157,6 +232,10 @@ def aggregate_snapshots(json_paths: list[Path]) -> dict[str, list[dict[str, Any]
         scores = [r["scorecard_score"] for r in rows if r["scorecard_score"] is not None]
         osv_eval = [r["osv_vulns"] for r in rows if r["osv_status"] == "evaluated" and r["osv_vulns"] is not None]
         osv_unknown = sum(1 for r in rows if r["osv_status"] != "evaluated")
+        ages = depth_ages.get(depth, [])
+        median_age = round(float(median(ages)), 1) if ages else ""
+        pct_gt_90 = round(100.0 * sum(1 for a in ages if a > 90) / len(ages), 1) if ages else ""
+
         depth_rows.append(
             {
                 "depth": depth,
@@ -165,17 +244,41 @@ def aggregate_snapshots(json_paths: list[Path]) -> dict[str, list[dict[str, Any]
                 "scorecard_coverage_pct": round(100.0 * len(scores) / len(rows), 1) if rows else 0.0,
                 "mean_scorecard": round(sum(scores) / len(scores), 2) if scores else "",
                 "min_scorecard": min(scores) if scores else "",
+                "median_scan_age_days": median_age,
+                "pct_scans_older_than_90d": pct_gt_90,
                 "osv_evaluated": len(osv_eval),
                 "osv_unknown": osv_unknown,
                 "total_osv_vulns_evaluated_only": sum(osv_eval) if osv_eval else "",
             }
         )
 
+    check_depth_rows: list[dict[str, Any]] = []
+    for (depth, check_name), scores in sorted(check_buckets.items()):
+        valid = [s for s in scores if s >= 0]
+        zeros = sum(1 for s in valid if s == 0)
+        unavailable = sum(1 for s in scores if s < 0)
+        check_depth_rows.append(
+            {
+                "depth": depth,
+                "check_name": check_name,
+                "observations": len(scores),
+                "evaluated": len(valid),
+                "unavailable_count": unavailable,
+                "mean_score": round(sum(valid) / len(valid), 2) if valid else "",
+                "zero_score_count": zeros,
+                "pct_zero_score": round(100.0 * zeros / len(valid), 1) if valid else "",
+            }
+        )
+
+    monorepo_rows.sort(key=lambda r: (-r["package_count"], r["root_package"], r["repo"]))
+
     return {
         "roots": roots_rows,
         "packages": package_rows,
         "shared_dependencies": shared_rows,
         "depth_summary": depth_rows,
+        "check_depth_summary": check_depth_rows,
+        "monorepo_fan_in": monorepo_rows,
     }
 
 
@@ -202,7 +305,6 @@ def main() -> None:
         elif p.is_file():
             json_files.append(p)
 
-    # Deduplicate while preserving order
     unique_files = list(dict.fromkeys(f.resolve() for f in json_files))
     if not unique_files:
         raise SystemExit("No *_bear.json files found.")
@@ -219,8 +321,10 @@ def main() -> None:
             "root_repo",
             "root_scorecard",
             "dependencies_analyzed",
+            "unique_dependency_repos",
             "scorecard_coverage_pct",
             "mean_dependency_scorecard",
+            "repo_deduped_mean_scorecard",
             "total_osv_vulnerabilities",
             "osv_totals_scope",
             "scan_date_span_days",
@@ -268,16 +372,45 @@ def main() -> None:
             "scorecard_coverage_pct",
             "mean_scorecard",
             "min_scorecard",
+            "median_scan_age_days",
+            "pct_scans_older_than_90d",
             "osv_evaluated",
             "osv_unknown",
             "total_osv_vulns_evaluated_only",
+        ],
+    )
+    write_csv(
+        out_dir / "check_depth_summary.csv",
+        tables["check_depth_summary"],
+        [
+            "depth",
+            "check_name",
+            "observations",
+            "evaluated",
+            "unavailable_count",
+            "mean_score",
+            "zero_score_count",
+            "pct_zero_score",
+        ],
+    )
+    write_csv(
+        out_dir / "monorepo_fan_in.csv",
+        tables["monorepo_fan_in"],
+        [
+            "root_package",
+            "repo",
+            "package_count",
+            "scorecard_score",
+            "packages",
         ],
     )
 
     print(
         f"Exported {len(unique_files)} snapshots -> {out_dir}/ "
         f"({len(tables['packages'])} package rows, "
-        f"{len(tables['shared_dependencies'])} shared dependencies)"
+        f"{len(tables['shared_dependencies'])} shared dependencies, "
+        f"{len(tables['check_depth_summary'])} check-depth rows, "
+        f"{len(tables['monorepo_fan_in'])} monorepo fan-in groups)"
     )
 
 

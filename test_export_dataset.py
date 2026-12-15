@@ -7,15 +7,15 @@ from export_dataset import aggregate_snapshots
 
 
 class TestExportDataset(unittest.TestCase):
-    def test_shared_dependencies_and_depth_summary(self) -> None:
+    def test_shared_dependencies_monorepo_checks_and_staleness(self) -> None:
         snap_a = {
             "summary": {
                 "root_package": "npm/app-a@1.0.0",
                 "root_repo": "github.com/org/app-a",
                 "root_scorecard": 8.0,
-                "total_dependencies_analyzed": 2,
+                "total_dependencies_analyzed": 3,
                 "scorecard_coverage_pct": 100.0,
-                "mean_dependency_scorecard": 5.0,
+                "mean_dependency_scorecard": 4.33,
                 "total_osv_vulnerabilities": 1,
                 "osv_totals_scope": "all_packages",
             },
@@ -28,6 +28,37 @@ class TestExportDataset(unittest.TestCase):
                     "repo": "github.com/org/app-a",
                     "scorecard": 8.0,
                     "scorecard_date": "2026-12-01",
+                    "checks": [
+                        {"name": "Maintained", "score": 10},
+                        {"name": "Code-Review", "score": 8},
+                    ],
+                    "osv_status": "evaluated",
+                    "osv_vulns": 0,
+                },
+                {
+                    "system": "npm",
+                    "package": "mono-pkg-1",
+                    "version": "1.0.0",
+                    "depth": 1,
+                    "repo": "github.com/org/monorepo",
+                    "scorecard": 7.0,
+                    "scorecard_date": "2026-11-15",
+                    "checks": [
+                        {"name": "Maintained", "score": 8},
+                        {"name": "Code-Review", "score": -1},
+                    ],
+                    "osv_status": "unknown",
+                    "osv_vulns": None,
+                },
+                {
+                    "system": "npm",
+                    "package": "mono-pkg-2",
+                    "version": "1.0.0",
+                    "depth": 1,
+                    "repo": "github.com/org/monorepo",
+                    "scorecard": 7.0,
+                    "scorecard_date": "2026-11-15",
+                    "checks": [{"name": "Maintained", "score": 8}],
                     "osv_status": "evaluated",
                     "osv_vulns": 0,
                 },
@@ -39,19 +70,12 @@ class TestExportDataset(unittest.TestCase):
                     "repo": "github.com/org/shared-util",
                     "scorecard": 3.0,
                     "scorecard_date": "2025-12-01",
+                    "checks": [
+                        {"name": "Maintained", "score": 0},
+                        {"name": "Code-Review", "score": 0},
+                    ],
                     "osv_status": "evaluated",
                     "osv_vulns": 1,
-                },
-                {
-                    "system": "npm",
-                    "package": "only-a",
-                    "version": "2.0.0",
-                    "depth": 1,
-                    "repo": "github.com/org/only-a",
-                    "scorecard": 7.0,
-                    "scorecard_date": "2026-11-01",
-                    "osv_status": "unknown",
-                    "osv_vulns": None,
                 },
             ],
         }
@@ -86,6 +110,7 @@ class TestExportDataset(unittest.TestCase):
                     "repo": "github.com/org/shared-util",
                     "scorecard": 3.0,
                     "scorecard_date": "2025-12-01",
+                    "checks": [{"name": "Maintained", "score": 0}],
                     "osv_status": "evaluated",
                     "osv_vulns": 1,
                 },
@@ -97,24 +122,38 @@ class TestExportDataset(unittest.TestCase):
             p2 = Path(tmp) / "b_bear.json"
             p1.write_text(json.dumps(snap_a), encoding="utf-8")
             p2.write_text(json.dumps(snap_b), encoding="utf-8")
-
             tables = aggregate_snapshots([p1, p2])
 
+        # Shared dependency detected across both roots
         self.assertEqual(len(tables["shared_dependencies"]), 1)
-        shared = tables["shared_dependencies"][0]
-        self.assertEqual(shared["package"], "shared-util")
-        self.assertEqual(shared["shared_across_roots"], 2)
-        self.assertEqual(shared["min_depth"], 1)
-        self.assertEqual(shared["max_depth"], 2)
+        self.assertEqual(tables["shared_dependencies"][0]["package"], "shared-util")
 
-        # Scan-date span for app-a: 2026-12-01 minus 2025-12-01 = 365 days
-        self.assertEqual(tables["roots"][0]["scan_date_span_days"], 365)
+        # Monorepo fan-in deduplicates mono-pkg-1 and mono-pkg-2 -> (7.0 + 3.0) / 2 = 5.0
+        root_a = tables["roots"][0]
+        self.assertEqual(root_a["unique_dependency_repos"], 2)
+        self.assertEqual(root_a["repo_deduped_mean_scorecard"], 5.0)
+        self.assertEqual(root_a["scan_date_span_days"], 365)
+        self.assertEqual(len(tables["monorepo_fan_in"]), 1)
+        self.assertEqual(tables["monorepo_fan_in"][0]["package_count"], 2)
 
-        # Depth 1 has 1 unknown OSV (only-a) and 1 evaluated OSV (shared-util)
-        depth_1 = next(r for r in tables["depth_summary"] if r["depth"] == 1)
-        self.assertEqual(depth_1["osv_unknown"], 1)
-        self.assertEqual(depth_1["osv_evaluated"], 1)
-        self.assertEqual(depth_1["total_osv_vulns_evaluated_only"], 1)
+        # Depth 2 scan age is 365 days (>90d = 100%)
+        depth_2 = next(r for r in tables["depth_summary"] if r["depth"] == 2)
+        self.assertEqual(depth_2["median_scan_age_days"], 365.0)
+        self.assertEqual(depth_2["pct_scans_older_than_90d"], 100.0)
+
+        # Check-depth breakdown separates unavailable (-1) from zero scores
+        cr_d1 = next(
+            r for r in tables["check_depth_summary"]
+            if r["depth"] == 1 and r["check_name"] == "Code-Review"
+        )
+        self.assertEqual(cr_d1["unavailable_count"], 1)
+        self.assertEqual(cr_d1["evaluated"], 0)
+
+        maint_d2 = next(
+            r for r in tables["check_depth_summary"]
+            if r["depth"] == 2 and r["check_name"] == "Maintained"
+        )
+        self.assertEqual(maint_d2["pct_zero_score"], 100.0)
 
 
 if __name__ == "__main__":

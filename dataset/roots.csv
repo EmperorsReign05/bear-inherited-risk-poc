@@ -1,0 +1,7 @@
+source_file,root_package,root_repo,root_scorecard,dependencies_analyzed,scorecard_coverage_pct,mean_dependency_scorecard,total_osv_vulnerabilities,osv_totals_scope,scan_date_span_days
+express_bear.json,npm/express@4.21.1,github.com/expressjs/express,8.9,34,97.1,5.27,9,legacy_snapshot,373
+requests_bear.json,pypi/requests@2.32.3,github.com/psf/requests,7.7,4,75.0,8.8,4,legacy_snapshot,10
+axios_bear.json,npm/axios@1.7.9,github.com/axios/axios,7.4,14,85.7,4.02,33,all_packages,111
+flask_bear.json,pypi/flask@3.1.0,github.com/pallets/flask,7.1,6,83.3,6.38,4,all_packages,0
+httpx_bear.json,pypi/httpx@0.28.1,github.com/encode/httpx,5.7,6,83.3,6.38,0,all_packages,21
+koa_bear.json,npm/koa@2.15.3,github.com/koajs/koa,7.7,34,85.3,4.44,4,all_packages,373

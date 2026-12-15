@@ -1,0 +1,5 @@
+depth,packages,scorecard_evaluated,scorecard_coverage_pct,mean_scorecard,min_scorecard,osv_evaluated,osv_unknown,total_osv_vulns_evaluated_only
+0,6,6,100.0,7.42,5.7,6,0,45
+1,70,64,91.4,5.49,2.0,70,0,9
+2,22,18,81.8,3.84,2.0,22,0,0
+3,6,5,83.3,4.14,2.0,6,0,0

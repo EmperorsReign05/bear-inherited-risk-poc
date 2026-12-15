@@ -1,0 +1,4 @@
+root_package,repo,package_count,scorecard_score,packages
+go/github.com/gin-gonic/gin@v1.10.0,github.com/bytedance/sonic,2,6.4,github.com/bytedance/sonic; github.com/bytedance/sonic/loader
+npm/koa@2.15.3,github.com/dougwilson/nodejs-depd,2,2.8,depd
+pypi/fastapi@0.115.6,github.com/pydantic/pydantic,2,6.8,pydantic; pydantic-core

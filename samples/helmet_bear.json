@@ -1,0 +1,64 @@
+{
+  "summary": {
+    "generated_at": "2026-12-15T10:10:11+00:00",
+    "root_package": "npm/helmet@8.0.0",
+    "root_repo": "github.com/helmetjs/helmet",
+    "root_scorecard": 7.2,
+    "total_dependencies_analyzed": 0,
+    "scorecard_evaluated_dependencies": 0,
+    "scorecard_coverage_pct": 100.0,
+    "missing_data_breakdown": {
+      "no_repo_mapping": 0,
+      "unindexed_by_scorecard": 0
+    },
+    "mean_dependency_scorecard": null,
+    "worst_link_dependency": null,
+    "depth_decayed_inherited_risk_0_to_10": null,
+    "inherited_risk_status": "not_evaluated",
+    "total_osv_vulnerabilities": 0,
+    "osv_totals_scope": "all_packages",
+    "osv_evaluated_packages": 1,
+    "osv_unknown_packages": 0,
+    "unique_osv_advisory_groups": 0,
+    "graph_mode": "deps_dev_graph",
+    "edges_recorded": 0
+  },
+  "nodes": [
+    {
+      "system": "npm",
+      "name": "helmet",
+      "version": "8.0.0",
+      "depth": 0,
+      "relation": "SELF",
+      "repo": "github.com/helmetjs/helmet",
+      "osv_vulns": 0,
+      "osv_status": "evaluated",
+      "scorecard": {
+        "status": "evaluated",
+        "score": 7.2,
+        "date": "2026-11-23",
+        "checks": {
+          "Code-Review": 0,
+          "Packaging": -1,
+          "Dangerous-Workflow": 10,
+          "Maintained": 6,
+          "Security-Policy": 10,
+          "Binary-Artifacts": 10,
+          "Token-Permissions": 10,
+          "Pinned-Dependencies": 10,
+          "CII-Best-Practices": 0,
+          "License": 10,
+          "Fuzzing": 0,
+          "Signed-Releases": -1,
+          "Branch-Protection": -1,
+          "SAST": 10
+        }
+      },
+      "osv_vuln_ids": [],
+      "osv_advisory_groups": [],
+      "osv_unique_advisories": 0,
+      "osv_fixed_versions": []
+    }
+  ],
+  "edges": []
+}

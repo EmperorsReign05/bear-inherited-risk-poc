@@ -2,13 +2,13 @@
 
 A zero-dependency Python 3 prototype built to explore data sources, API failure modes, and measurement gaps for **OpenSSF BEAR (Measuring Inherited Supply Chain Risk)**.
 
-It resolves dependency trees via `deps.dev` (or ingests local Syft CycloneDX/SPDX SBOMs), joins packages with **OpenSSF Scorecard** checks and **OSV.dev** vulnerability lookups, and separates missing upstream data from confirmed zeros.
+It resolves live transitive dependency trees via `deps.dev` (or ingests local Syft CycloneDX/SPDX SBOMs), enriches each package with **OpenSSF Scorecard** checks and **OSV.dev** vulnerability lookups, separates missing upstream data from confirmed zeros, and aggregates multiple runs into relational CSV datasets for cross-project and depth-level analysis.
 
 ---
 
-## Key Findings (Saved Runs)
+## Key Empirical Findings (Initial Verified Runs)
 
-Two saved runs in this repository (`express_bear.json` and `requests_bear.json`) illustrate why a top-level Scorecard score alone does not capture lower-scoring transitive dependencies or coverage gaps:
+Two baseline runs (`express_bear.json` and `requests_bear.json`) illustrate why a top-level Scorecard score alone does not capture lower-scoring transitive dependencies or coverage gaps:
 
 | Metric | `npm/express@4.21.1` (`express_bear.json`) | `pypi/requests@2.32.3` (`requests_bear.json`) |
 | :--- | :--- | :--- |
@@ -32,7 +32,7 @@ Two saved runs in this repository (`express_bear.json` and `requests_bear.json`)
 
 ---
 
-## How It Works
+## Architecture & Pipeline
 
 ```text
   (--system / --package / --version)          (--sbom cyclonedx|spdx.json)
@@ -55,23 +55,49 @@ Two saved runs in this repository (`express_bear.json` and `requests_bear.json`)
                                       v
                        compute_inheritance_metrics()
                       (summary stdout + full JSON --out)
+                                      |
+                                      v
+                            export_dataset.py
+          (roots.csv, packages.csv, shared_dependencies.csv, depth_summary.csv)
 ```
 
-* **Zero third-party dependencies:** Built entirely on the Python 3 standard library (`urllib.request`, `ssl`, `json`, `argparse`, `unittest`).
+* **Zero third-party dependencies:** Both `bear_poc.py` and `export_dataset.py` run exclusively on the Python 3 standard library (`urllib.request`, `ssl`, `json`, `csv`, `argparse`, `unittest`).
 
 ---
 
 ## Data Hygiene & Engineering Decisions
 
-* **Strict TLS verification:** `http_json()` uses `ssl.create_default_context()` and never disables certificate verification on SSL errors. Certificate failures are logged to `stderr` and fail closed.
-* **Missing OSV data is never coerced to zero:** `fetch_osv_results()` keeps 1:1 package alignment and separates:
+* **Strict fail-closed TLS verification:** `http_json()` uses `ssl.create_default_context()` and never disables certificate verification on SSL errors. Certificate failures are logged to `stderr` and fail the request immediately.
+* **Missing OSV data is never coerced to zero:** `fetch_osv_results()` preserves 1:1 package alignment and explicitly separates:
   * `evaluated` — API succeeded (`count >= 0`, including confirmed `0` matches).
   * `unknown` — HTTP failure or truncated batch response (`count: null`).
   * `not_queried` — unsupported or missing package identifier (`count: null`).
 * **Summary metrics reflect coverage honestly:**
-  * Returns `total_osv_vulnerabilities: null` and `osv_totals_scope: "none_evaluated"` when every OSV lookup fails.
+  * Returns `total_osv_vulnerabilities: null` and `osv_totals_scope: "none_evaluated"` if every OSV lookup fails.
   * Marks partial OSV runs as `osv_totals_scope: "evaluated_packages_only"` and `inherited_risk_status: "partial_osv_coverage"`.
   * Splits missing Scorecard data into `no_repo_mapping` vs. `unindexed_by_scorecard` alongside `scorecard_coverage_pct`.
+* **Cross-schema aggregation safety:** `export_dataset.py` normalizes both legacy snapshots and current snapshots without turning missing OSV counts into zeros, and reports `scan_date_span_days` per root tree.
+
+---
+
+## Multi-Package Dataset (`export_dataset.py`)
+
+To test cross-project overlap and depth trends across both ecosystems, the repository includes 6 saved snapshots:
+* **npm:** `express@4.21.1` (root snapshot), `koa@2.15.3`, `axios@1.7.9`
+* **PyPI:** `requests@2.32.3` (root snapshot), `httpx@0.28.1`, `flask@3.1.0`
+
+Running `export_dataset.py` compiles all snapshots into four analysis-ready CSVs in `dataset/`:
+
+| File | Purpose |
+| :--- | :--- |
+| `dataset/roots.csv` | Per-root summary: root Scorecard, coverage %, mean dependency score, OSV scope, and `scan_date_span_days` |
+| `dataset/packages.csv` | Flat relational table of every analyzed package node across all snapshots |
+| `dataset/shared_dependencies.csv` | Dependencies appearing across **2+ root packages**, with min/max hop depth, Scorecard score, and max OSV count |
+| `dataset/depth_summary.csv` | Scorecard coverage %, mean/min score, and evaluated vs. unknown OSV counts grouped by hop depth (`0`, `1`, `2`, `3+`) |
+
+```bash
+python3 export_dataset.py express_bear.json requests_bear.json samples --out-dir dataset
+```
 
 ---
 
@@ -83,11 +109,11 @@ Two saved runs in this repository (`express_bear.json` and `requests_bear.json`)
 python3 -m unittest discover -v
 ```
 
-*(On Windows, replace `python3` with `python`.)*
+*(On Windows, replace `python3` with `python`. These tests also run automatically on every push via `.github/workflows/ci.yml`.)*
 
 ![Offline unit test output](docs/unittest_output.png)
 
-The 7 offline tests in `test_bear_poc.py` verify:
+The **8 offline tests** (`test_bear_poc.py` and `test_export_dataset.py`) verify:
 1. TLS verification remains enabled (`CERT_REQUIRED`, `check_hostname=True`) after certificate errors.
 2. Failed OSV batch lookups return `status: "unknown"` and `count: null` (never `0`).
 3. Short/truncated OSV batch responses preserve all packages and mark missing entries `unknown`.
@@ -95,6 +121,7 @@ The 7 offline tests in `test_bear_poc.py` verify:
 5. Offline metric computation on the saved `express_bear.json` fixture.
 6. Summary returns `total_osv_vulnerabilities: null` and `osv_totals_scope: "none_evaluated"` when all OSV lookups fail.
 7. Partial OSV coverage sets `osv_totals_scope: "evaluated_packages_only"` and `inherited_risk_status: "partial_osv_coverage"`.
+8. Multi-snapshot CSV aggregation accurately computes shared dependencies across roots, scan-date span in days, and per-depth unknown vs. evaluated OSV totals.
 
 ### 2. Run Live Analysis
 
@@ -113,13 +140,13 @@ syft . -o cyclonedx-json > sbom.json
 python3 bear_poc.py --sbom sbom.json --out local_sbom_bear.json
 ```
 
-> **Windows CA store note:** Because `bear_poc.py` enforces strict TLS verification, some Windows Python environments require pointing `SSL_CERT_FILE` at a CA bundle (for example via `certifi`) or running under WSL/Linux:
+> **Windows CA store note:** Because `bear_poc.py` enforces strict TLS verification, some Windows Python environments require pointing `SSL_CERT_FILE` at a CA bundle (e.g., via `certifi`) or running under WSL/Linux:
 > ```powershell
 > $env:SSL_CERT_FILE = python -c "import certifi; print(certifi.where())"
 > python bear_poc.py --system npm --package express --version 4.21.1 --max-depth 3 --limit 35
 > ```
 
-### CLI Flags
+### CLI Flags (`bear_poc.py`)
 
 | Flag | Default | Description |
 | :--- | :---: | :--- |
@@ -134,11 +161,15 @@ python3 bear_poc.py --sbom sbom.json --out local_sbom_bear.json
 
 ---
 
-## Repository Contents & Snapshot Note
+## Repository Structure
 
 * `bear_poc.py` — Zero-dependency CLI analyzer (`deps.dev`, OpenSSF Scorecard, OSV.dev, Syft SBOM parser).
-* `test_bear_poc.py` — 7 offline unit tests using mocks and the saved Express fixture.
-* `express_bear.json` & `requests_bear.json` — **Saved snapshots from before the OSV status change** (`osv_status`, `osv_totals_scope`, and `inherited_risk_status` were added to `bear_poc.py` afterward; new runs emit those fields automatically).
+* `export_dataset.py` — Multi-snapshot aggregator generating `dataset/*.csv` (`roots`, `packages`, `shared_dependencies`, `depth_summary`).
+* `test_bear_poc.py` & `test_export_dataset.py` — 8 offline `unittest` tests (run via GitHub Actions CI).
+* `express_bear.json` & `requests_bear.json` — Baseline pre-update snapshots (preserved for reproducibility; newer runs in `samples/` emit `osv_status`, `osv_totals_scope`, and `inherited_risk_status`).
+* `samples/` — Additional npm and PyPI snapshots (`koa`, `axios`, `httpx`, `flask`).
+* `dataset/` — Exported relational CSV tables built from all 6 snapshots.
+* `docs/` — Verified CLI summary and offline test screenshots.
 
 ---
 
@@ -146,6 +177,7 @@ python3 bear_poc.py --sbom sbom.json --out local_sbom_bear.json
 
 * **Package cap:** Live runs default to `--limit 35` nodes to keep uncached traffic polite to public APIs.
 * **Flat SBOM mode:** `--sbom` reads CycloneDX (`components`) and SPDX (`packages`) files as a flat inventory (`depth = 1`) without reconstructing transitive dependency edges.
-* **No stored edges:** Exported JSON files record enriched nodes and shortest-path `depth`, not the raw parent-child edges.
-* **GUAC is not integrated:** Queries go directly to `deps.dev`, OpenSSF Scorecard, and OSV.dev with no GUAC ingestion layer or persistent disk cache yet.
+* **No stored edge list:** Exported JSON files record enriched nodes and shortest-path `depth`, not raw directed parent-child edges.
+* **Version-level OSV only:** OSV matches reflect version-level advisory counts and do not validate function-level reachability.
+* **No GUAC integration or persistent cache yet:** Queries go directly to `deps.dev`, OpenSSF Scorecard, and OSV.dev with no GUAC collector layer or local disk cache yet.
 * **No monorepo deduplication or dev/runtime split:** Multiple packages resolving to the same GitHub repository are evaluated independently, and `deps.dev` nodes are not yet partitioned by runtime vs. development scope.

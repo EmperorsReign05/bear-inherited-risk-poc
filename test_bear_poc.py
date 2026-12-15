@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Offline unit tests for bear_poc.py (zero network calls)."""
 
 import json
 import ssl
+import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
@@ -12,6 +12,10 @@ import bear_poc
 
 
 class TestBearPoc(unittest.TestCase):
+    def setUp(self) -> None:
+        bear_poc.set_cache_dir(None)
+        bear_poc._VULN_MEM_CACHE.clear()
+
     def test_tls_verification_remains_enabled_on_cert_error(self) -> None:
         cert_err = ssl.SSLCertVerificationError(1, "certificate verify failed")
         with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError(cert_err)):
@@ -41,7 +45,6 @@ class TestBearPoc(unittest.TestCase):
             {"system": "npm", "name": "qs", "version": "6.13.0"},
             {"system": "npm", "name": "debug", "version": "2.6.9"},
         ]
-        # OSV returns only 1 result for 3 queried packages
         with mock.patch("bear_poc.http_json", return_value=(200, {"results": [{"vulns": [{"id": "GHSA-1"}]}]})):
             results = bear_poc.fetch_osv_results(packages)
 
@@ -62,7 +65,6 @@ class TestBearPoc(unittest.TestCase):
     def test_offline_metrics_on_saved_express_fixture(self) -> None:
         fixture_path = Path(__file__).parent / "express_bear.json"
         data = json.loads(fixture_path.read_text(encoding="utf-8"))
-        # Normalize older fixture nodes without explicit osv_status
         nodes = [{**n, "osv_status": n.get("osv_status", "evaluated")} for n in data["nodes"]]
 
         summary = bear_poc.compute_inheritance_metrics(nodes, decay=0.7)
@@ -71,7 +73,7 @@ class TestBearPoc(unittest.TestCase):
         self.assertEqual(summary["scorecard_evaluated_dependencies"], 33)
         self.assertEqual(summary["worst_link_dependency"]["scorecard"], 2)
         self.assertEqual(summary["osv_unknown_packages"], 0)
-        
+
     def test_summary_returns_null_when_all_osv_lookups_fail(self) -> None:
         enriched = [
             {
@@ -112,6 +114,88 @@ class TestBearPoc(unittest.TestCase):
         self.assertEqual(summary["total_osv_vulnerabilities"], 2)
         self.assertEqual(summary["osv_totals_scope"], "evaluated_packages_only")
         self.assertEqual(summary["inherited_risk_status"], "partial_osv_coverage")
+
+    def test_cyclonedx_sbom_reconstructs_bfs_depths_and_edges(self) -> None:
+        sbom = {
+            "bomFormat": "CycloneDX",
+            "metadata": {"component": {"bom-ref": "root", "name": "app", "version": "1.0.0"}},
+            "components": [
+                {"bom-ref": "a", "name": "pkg-a", "version": "1.0.0", "purl": "pkg:npm/pkg-a@1.0.0"},
+                {"bom-ref": "b", "name": "pkg-b", "version": "2.0.0", "purl": "pkg:npm/pkg-b@2.0.0"},
+                {"bom-ref": "c", "name": "pkg-c", "version": "3.0.0", "purl": "pkg:npm/pkg-c@3.0.0"},
+            ],
+            "dependencies": [
+                {"ref": "root", "dependsOn": ["a"]},
+                {"ref": "a", "dependsOn": ["b"]},
+                {"ref": "b", "dependsOn": ["c"]},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "sbom.cdx.json"
+            p.write_text(json.dumps(sbom), encoding="utf-8")
+            pkgs, edges, mode = bear_poc.parse_syft_sbom_with_edges(str(p), max_depth=3)
+
+        self.assertEqual(mode, "sbom_dependency_graph")
+        self.assertEqual(len(edges), 3)
+        by_name = {p["name"]: p["depth"] for p in pkgs}
+        self.assertEqual(by_name, {"app": 0, "pkg-a": 1, "pkg-b": 2, "pkg-c": 3})
+
+    def test_osv_alias_deduplication_collapses_ghsa_pysec_cve(self) -> None:
+        records = [
+            {
+                "id": "GHSA-xxxx-1111-2222",
+                "aliases": ["CVE-2026-9999"],
+                "affected": [{"ranges": [{"events": [{"introduced": "0"}, {"fixed": "2.1.0"}]}]}],
+            },
+            {
+                "id": "PYSEC-2026-42",
+                "aliases": ["CVE-2026-9999", "GHSA-xxxx-1111-2222"],
+                "affected": [{"ranges": [{"events": [{"introduced": "0"}, {"fixed": "2.1.0"}]}]}],
+            },
+            {
+                "id": "GHSA-yyyy-3333-4444",
+                "aliases": [],
+                "affected": [{"ranges": [{"events": [{"fixed": "3.0.0"}]}]}],
+            },
+        ]
+        dedup = bear_poc.deduplicate_advisories(records)
+        self.assertEqual(len(dedup["unique_groups"]), 2)
+        self.assertEqual(dedup["fixed_versions"], ["2.1.0", "3.0.0"])
+
+    def test_disk_cache_avoids_duplicate_network_calls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bear_poc.set_cache_dir(tmp)
+            fake_resp = mock.MagicMock()
+            fake_resp.__enter__.return_value = fake_resp
+            fake_resp.status = 200
+            fake_resp.read.return_value = b'{"score": 8.5}'
+
+            with mock.patch("urllib.request.urlopen", return_value=fake_resp) as m_open:
+                s1, d1 = bear_poc.http_json("https://api.securityscorecards.dev/projects/github.com/org/repo")
+                s2, d2 = bear_poc.http_json("https://api.securityscorecards.dev/projects/github.com/org/repo")
+
+            self.assertEqual((s1, d1), (200, {"score": 8.5}))
+            self.assertEqual((s2, d2), (200, {"score": 8.5}))
+            self.assertEqual(m_open.call_count, 1)
+    def test_go_falls_back_to_requirements_on_404(self) -> None:
+        req_payload = {
+            "go": {
+                "directDependencies": [{"name": "github.com/spf13/pflag", "requirement": "v1.0.5"}],
+                "indirectDependencies": [{"name": "gopkg.in/yaml.v3", "requirement": "v3.0.1"}],
+            }
+        }
+        with mock.patch("bear_poc.http_json", side_effect=[(404, None), (200, req_payload)]):
+            nodes, edges, mode = bear_poc.fetch_deps_dev_graph_with_edges(
+                "go", "github.com/spf13/cobra", "v1.8.1", max_depth=3
+            )
+
+        self.assertEqual(mode, "deps_dev_go_requirements")
+        self.assertEqual([(n["name"], n["depth"]) for n in nodes], [
+            ("github.com/spf13/cobra", 0),
+            ("github.com/spf13/pflag", 1),
+            ("gopkg.in/yaml.v3", 2),
+        ])
+        self.assertEqual(len(edges), 1)
 
 if __name__ == "__main__":
     unittest.main()

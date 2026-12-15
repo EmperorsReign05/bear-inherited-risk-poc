@@ -3,4 +3,5 @@ __pycache__/
 *$py.class
 .venv/
 venv/
-.DS_Store
+.DS_Store.cache/
+.cache/

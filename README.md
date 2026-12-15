@@ -80,24 +80,63 @@ Two baseline runs (`express_bear.json` and `requests_bear.json`) illustrate why 
 
 ---
 
-## Multi-Package Dataset (`export_dataset.py`)
+## Multi-Package, Multi-Ecosystem Dataset (`export_dataset.py`)
 
-To test cross-project overlap and depth trends across both ecosystems, the repository includes 6 saved snapshots:
-* **npm:** `express@4.21.1` (root snapshot), `koa@2.15.3`, `axios@1.7.9`
-* **PyPI:** `requests@2.32.3` (root snapshot), `httpx@0.28.1`, `flask@3.1.0`
+To evaluate how Scorecard coverage, individual checks, scan staleness, and OSV exposure shift across transitive hops, the repository aggregates **13 saved snapshots** across **3 ecosystems** (**172 package rows**, **100% OSV evaluated**):
 
-Running `export_dataset.py` compiles all snapshots into four analysis-ready CSVs in `dataset/`:
+* **npm (6):** `express@4.21.1` (baseline), `koa@2.15.3`, `axios@1.7.9`, `helmet@8.0.0`, `chalk@5.3.0`, `dotenv@16.4.7` *(last three are zero-dependency controls)*
+* **PyPI (5):** `requests@2.32.3` (baseline), `httpx@0.28.1`, `flask@3.1.0`, `fastapi@0.115.6`, `pydantic@2.10.3`
+* **Go (2):** `github.com/spf13/cobra@v1.8.1`, `github.com/gin-gonic/gin@v1.10.0` *(resolved via `deps.dev` `:requirements` fallback)*
 
-| File | Purpose |
-| :--- | :--- |
-| `dataset/roots.csv` | Per-root summary: root Scorecard, coverage %, mean dependency score, OSV scope, and `scan_date_span_days` |
-| `dataset/packages.csv` | Flat relational table of every analyzed package node across all snapshots |
-| `dataset/shared_dependencies.csv` | Dependencies appearing across **2+ root packages**, with min/max hop depth, Scorecard score, and max OSV count |
-| `dataset/depth_summary.csv` | Scorecard coverage %, mean/min score, and evaluated vs. unknown OSV counts grouped by hop depth (`0`, `1`, `2`, `3+`) |
+![Scorecard and Check Trends by Hop Depth](docs/depth_trends.svg)
 
 ```bash
 python3 export_dataset.py express_bear.json requests_bear.json samples --out-dir dataset
+python3 generate_chart.py --dataset-dir dataset --out docs/depth_trends.svg
 ```
+
+### Coverage, Scorecard, Staleness & OSV by Hop Depth (`dataset/depth_summary.csv`)
+
+| Depth | Packages | Scorecard Evaluated | Coverage | Mean Scorecard | Min Scorecard | Median Scan Age | Scans > 90d | OSV Advisories |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0 (Roots)** | 13 | 12 | 92.3% | **6.58** | 4.1 | 15.0d | 0.0% | 45 |
+| **1** | 92 | 83 | 90.2% | **5.47** | 2.0 | 15.0d | 16.9% | 48 |
+| **2** | 51 | 40 | 78.4% | **4.08** | 2.0 | 15.0d | 0.0% | 41 |
+| **3** | 16 | 11 | 68.8% | **4.56** | 2.0 | 22.0d | 18.2% | 0 |
+| **Total** | **172** | **146** | **84.9%** | — | **2.0** | — | — | **134** |
+
+### Check-Level Scorecard Breakdown by Depth (`dataset/check_depth_summary.csv`)
+
+Composite score drops across hops are concentrated in maintenance and governance checks rather than binary or workflow hygiene checks:
+
+| Scorecard Check | Depth 0 Mean (% Zero) | Depth 1 Mean (% Zero) | Depth 2 Mean (% Zero) | Depth 3 Mean (% Zero) |
+| :--- | :---: | :---: | :---: | :---: |
+| `Maintained` | 7.50 (8.3%) | 3.78 (49.4%) | 1.90 (75.0%) | **1.09** (72.7%) |
+| `Code-Review` | 6.17 (16.7%) | 3.83 (22.9%) | 3.12 (32.5%) | **2.64** (54.5%) |
+| `Branch-Protection` | 2.00 (33.3%) | 1.25 (67.6%) | **0.68** (82.1%) | 2.00 (60.0%) |
+| `Pinned-Dependencies` | 4.25 (41.7%) | 3.91 (25.7%) | 2.37 (59.3%) | **1.44** (66.7%) |
+| `Token-Permissions` | 5.67 (41.7%) | 6.52 (34.8%) | 2.96 (70.4%) | **2.22** (77.8%) |
+| `SAST` | 3.25 (66.7%) | 3.70 (52.5%) | **1.05** (87.2%) | 2.09 (72.7%) |
+| `Binary-Artifacts` | 10.00 (0.0%) | 10.00 (0.0%) | 10.00 (0.0%) | 10.00 (0.0%) |
+| `Dangerous-Workflow` | 10.00 (0.0%) | 10.00 (0.0%) | 10.00 (0.0%) | 10.00 (0.0%) |
+
+> *Check-level availability note: Across all 146 evaluated repositories, `Signed-Releases` returned `-1` (unavailable) in **87.5%** of observations (`98/112`), `Packaging` in **74.8%** (`86/115`), and `Branch-Protection` in **23.6%** (`33/140`).*
+
+### Monorepo Fan-In & Cross-Ecosystem Highlights (`dataset/roots.csv`)
+
+* **Monorepo fan-in:** In `go/github.com/gin-gonic/gin@v1.10.0`, **29** dependencies resolved to **21** unique repositories, shifting its dependency mean Scorecard from **4.24** (package-weighted) to **4.12** (repo-deduplicated).
+* **Scan-date drift:** Saved Scorecard scan dates within a single tree spanned up to **573 days** (`npm/koa@2.15.3`) and **373 days** (`npm/express@4.21.1`).
+* **Unindexed roots:** `pypi/fastapi@0.115.6` returned no root Scorecard score even though **87.5%** of its dependencies were scored (mean **6.99**, repo-deduplicated **7.02**).
+
+| CSV Output | Purpose |
+| :--- | :--- |
+| `dataset/roots.csv` | Per-root summary with package-weighted vs. repo-deduplicated means and `scan_date_span_days` |
+| `dataset/packages.csv` | Flat relational table of all 172 analyzed package rows across all 13 snapshots |
+| `dataset/shared_dependencies.csv` | Shared dependencies appearing across 2+ root packages with hop-depth range and Scorecard scores |
+| `dataset/depth_summary.csv` | Coverage %, mean/min Scorecard, scan-age staleness (`median`, `>90d`), and OSV counts by depth |
+| `dataset/check_depth_summary.csv` | Per-check mean score, `% zero`, and `-1` unavailable counts grouped by hop depth |
+| `dataset/monorepo_fan_in.csv` | Multi-package repository fan-in groups within each root tree |
+
 ### 6-Package Aggregation Results (`104` Rows, `100%` OSV Evaluated)
 
 #### Coverage, Scorecard, and Advisories by Hop Depth (`dataset/depth_summary.csv`)

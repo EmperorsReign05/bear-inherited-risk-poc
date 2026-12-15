@@ -98,7 +98,34 @@ Running `export_dataset.py` compiles all snapshots into four analysis-ready CSVs
 ```bash
 python3 export_dataset.py express_bear.json requests_bear.json samples --out-dir dataset
 ```
+### 6-Package Aggregation Results (`104` Rows, `100%` OSV Evaluated)
 
+#### Coverage, Scorecard, and Advisories by Hop Depth (`dataset/depth_summary.csv`)
+
+| Depth | Packages | Scorecard Evaluated | Coverage | Mean Scorecard | Min Scorecard | OSV Evaluated | OSV Advisories |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0 (Roots)** | 6 | 6 | 100.0% | **7.42** | 5.7 | 6 / 6 | 45 |
+| **1** | 70 | 64 | 91.4% | **5.49** | 2.0 | 70 / 70 | 9 |
+| **2** | 22 | 18 | 81.8% | **3.84** | 2.0 | 22 / 22 | 0 |
+| **3** | 6 | 5 | 83.3% | **4.14** | 2.0 | 6 / 6 | 0 |
+| **Total** | **104** | **93** | **89.4%** | — | **2.0** | **104 / 104** | **54** |
+
+#### Notable Shared Dependencies (`dataset/shared_dependencies.csv`)
+
+Across the 6 snapshots, **19 dependencies** appeared in 2 root trees (17 npm, 2 PyPI). The lowest-scoring and unindexed shared packages illustrate inherited exposure across ecosystems:
+
+| Ecosystem | Package | Repository | Scorecard | Hop Depth | Shared Across |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| `npm` | `ee-first` | `github.com/jonathanong/ee-first` | **2.0** | 2 | `express@4.21.1`, `koa@2.15.3` |
+| `npm` | `escape-html` | `github.com/component/escape-html` | **2.0** | 1 | `express@4.21.1`, `koa@2.15.3` |
+| `npm` | `debug` | `github.com/visionmedia/debug` | **2.8** | 1 | `express@4.21.1`, `koa@2.15.3` |
+| `npm` | `depd` | `github.com/dougwilson/nodejs-depd` | **2.8** | 1–2 | `express@4.21.1`, `koa@2.15.3` |
+| `npm` | `destroy` | `github.com/stream-utils/destroy` | **2.8** | 1–2 | `express@4.21.1`, `koa@2.15.3` |
+| `npm` | `has-tostringtag` | `github.com/inspect-js/has-tostringtag` | **3.8** | 2–3 | `axios@1.7.9`, `koa@2.15.3` |
+| `npm` | `fresh` | `github.com/jshttp/fresh` | *unindexed* | 1 | `express@4.21.1`, `koa@2.15.3` |
+| `pypi` | `certifi` | `github.com/certifi/python-certifi` | *unindexed* | 1 | `httpx@0.28.1`, `requests@2.32.3` |
+
+*Note: All 19 shared dependencies returned `0` OSV advisories in these snapshots, reinforcing that low Scorecard scores and missing Scorecard coverage can surface maintenance or visibility gaps independent of current advisory counts.*
 ---
 
 ## Usage & Tests

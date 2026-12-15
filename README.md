@@ -126,6 +126,7 @@ Across the 6 snapshots, **19 dependencies** appeared in 2 root trees (17 npm, 2 
 | `pypi` | `certifi` | `github.com/certifi/python-certifi` | *unindexed* | 1 | `httpx@0.28.1`, `requests@2.32.3` |
 
 *Note: All 19 shared dependencies returned `0` OSV advisories in these snapshots, reinforcing that low Scorecard scores and missing Scorecard coverage can surface maintenance or visibility gaps independent of current advisory counts.*
+
 ---
 
 ## Usage & Tests

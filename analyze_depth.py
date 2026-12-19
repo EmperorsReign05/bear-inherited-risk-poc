@@ -99,12 +99,68 @@ def comparisons(roots: dict[str, list[Observation]], as_of: date):
             }
 
 
+def direct_scan_table(packages: Path, as_of: date) -> str:
+    roots = read_packages(packages)
+    with packages.open(encoding="utf-8", newline="") as source:
+        root_scores = {
+            row["root_package"]: float(row["scorecard_score"])
+            for row in csv.DictReader(source)
+            if int(row["depth"]) == 0 and row["scorecard_score"]
+            and row["scorecard_status"] == "evaluated"
+        }
+    cohort = {
+        name: deduplicate(observations, as_of)
+        for name, observations in roots.items()
+        if observations and root_scores.get(name, -1) >= 7
+    }
+    lines = [
+        "| Score freshness | Scope | Roots flagged | New roots flagged | Distinct low-scoring repos | Additional distinct repos |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
+    ]
+    for label, max_age in (("No cutoff", None), ("≤90 days", 90)):
+        flagged = {"direct": set(), "all": set()}
+        repos = {"direct": set(), "all": set()}
+        for name, observations in cohort.items():
+            for obs in observations:
+                if obs.score is None or obs.score > 4:
+                    continue
+                if max_age is not None and (
+                    obs.scanned is None or not 0 <= (as_of - obs.scanned).days <= max_age
+                ):
+                    continue
+                flagged["all"].add(name)
+                repos["all"].add(obs.identity)
+                if obs.depth == 1:
+                    flagged["direct"].add(name)
+                    repos["direct"].add(obs.identity)
+        for scope, title in (("direct", "Direct only"), ("all", "All recorded depths")):
+            new_roots = len(flagged["all"] - flagged["direct"]) if scope == "all" else 0
+            new_repos = len(repos["all"] - repos["direct"]) if scope == "all" else 0
+            lines.append(f"| {label} | {title} | {len(flagged[scope])} / {len(cohort)} | {new_roots} | {len(repos[scope])} | {new_repos} |")
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--packages", type=Path, default=Path("dataset/packages.csv"))
     parser.add_argument("--as-of", type=date.fromisoformat, required=True)
     parser.add_argument("--out", type=Path, default=Path("dataset/within_root_depth.csv"))
+    parser.add_argument("--update-direct-scan", action="store_true", help="Update the generated README table")
+    parser.add_argument("--check-direct-scan", action="store_true", help="Verify the generated README table")
     args = parser.parse_args()
+    if args.update_direct_scan or args.check_direct_scan:
+        readme_path = Path("README.md")
+        content = readme_path.read_bytes().decode("utf-8")
+        start_marker = "<!-- direct-scan-table:start -->"
+        end_marker = "<!-- direct-scan-table:end -->"
+        start = content.index(start_marker) + len(start_marker)
+        end = content.index(end_marker, start)
+        newline = "\r\n" if "\r\n" in content else "\n"
+        expected = newline + direct_scan_table(args.packages, args.as_of).replace("\n", newline) + newline
+        if args.check_direct_scan and content[start:end] != expected:
+            parser.error("README direct-scan table is out of date")
+        if args.update_direct_scan:
+            readme_path.write_bytes((content[:start] + expected + content[end:]).encode("utf-8"))
     rows = list(comparisons(read_packages(args.packages), args.as_of))
     if not rows:
         parser.error("packages CSV has no data rows")

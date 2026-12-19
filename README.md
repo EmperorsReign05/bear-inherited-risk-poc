@@ -22,7 +22,7 @@ The command regenerates the [per-root CSV](dataset/within_root_depth.csv). The G
 
 ### Audit of Express and Flask
 
-I traced one direct and one transitive dependency in each saved snapshot. The cutoff includes scans dated September 16 through December 15, 2026.
+I traced one direct and one transitive dependency in each saved snapshot. The cutoff includes scans dated September 16 through December 15, 2026. The scored and total counts in the summary table are repository counts after deduplication within each root.
 
 | Root | Direct dependency | Transitive dependency |
 | --- | --- | --- |
@@ -42,11 +42,11 @@ I traced one direct and one transitive dependency in each saved snapshot. The cu
 - All four scored Flask direct dependencies passed the cutoff. Blinker had no score, and even giving it a 10 would leave the transitive mean 0.38 points higher. [Blinker row](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/packages.csv#L74) · [Flask bounds](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/within_root_depth.csv#L50)
 - For Express, the cutoff removed nine older direct scores and lowered the direct mean from 5.543 to 4.995. All three transitive scores were 2.8 or lower and passed the cutoff, so their mean stayed at 2.533. [Express before the cutoff](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/within_root_depth.csv#L28) · [Transitive package rows](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/packages.csv#L34-L36)
 - I’d read Flask as a clear reversal in this saved tree, with one transitive repository carrying the result.
-- Next I’d repeat the comparison across Flask versions with verified dependency edges and a common scan window. I’d look for versions with several scored transitive repositories to see whether the reversal holds.
+- Next I would repeat the comparison across Flask versions with verified dependency edges and a common scan window. I’d look for versions with several scored transitive repositories to see whether the reversal holds.
 
-## What I found in the BEAR pilot
+## What the BEAR pilot shows
 
-I wanted to see whether projects with high Scorecard scores still depend on packages with low scores or known vulnerabilities. For this pilot, I analyzed **13 selected package-version snapshots** across npm, PyPI, and Go. I used deps.dev to build the saved dataset and linked the packages to Scorecard and public OSV records. The CLI also accepts Syft SBOMs. GUAC integration and a larger mentor-agreed sample are open work for the program.
+The BEAR program asks whether projects with strong Scorecard scores inherit risk from dependencies. This proof of concept uses **13 selected package-version snapshots** across npm, PyPI, and Go. It uses deps.dev or a Syft SBOM for dependency discovery and links the results to Scorecard and public OSV records. The saved dataset covers the deps.dev path. The two older snapshots lack explicit OSV status fields. Their numeric counts are treated as evaluated by the exporter, so the recorded zeros cannot independently verify successful lookups. GUAC integration and a larger mentor-agreed sample are open work for the program.
 
 ### 1. Common security gaps
 
@@ -59,11 +59,11 @@ These were the checks with the most zero scores among dependency observations ac
 | `SAST` | 50 / 87 | 17 / 23 | 17 / 20 | 84 / 130 |
 | `Maintained` | 63 / 88 | 3 / 23 | 13 / 23 | 79 / 134 |
 
-A zero is the recorded check result. Missing checks and unavailable results (`-1`) are outside the denominator. Counts use dependency package rows, so repeated packages and repositories can contribute more than once. The differences describe the sampled trees and reflect both their composition and check availability.
+A zero is the recorded check result. These are the highest zero counts, and the table also shows the evaluated denominators for comparing rates. Missing checks and unavailable results (`-1`) are outside the denominator. Counts use dependency package rows, so repeated packages and repositories can contribute more than once. The differences describe the sampled trees and reflect both their composition and check availability.
 
 ### 2. Hidden dependency risk
 
-Use **root Scorecard ≥7** and **dependency Scorecard ≤4** as exploratory cutoffs. Count each root once and require at least one recorded dependency. Five roots qualify. Three had at least one dependency scoring ≤4, and one of those three also had dependencies with public OSV matches. Scorecard covered **96 of 109** dependency rows in this group. OSV lookups were recorded for all 109.
+Use **root Scorecard ≥7** and **dependency Scorecard ≤4** as exploratory cutoffs. Count each root once and require at least one recorded dependency. Five roots qualify. Three had at least one dependency scoring ≤4, and one of those three also had dependencies with public OSV matches. Scorecard covered **96 of 109** dependency rows in this group. All 109 rows have recorded OSV counts.
 
 | Root Scorecard cutoff | Dependency Scorecard cutoff | Eligible roots | With a low-scoring dependency | With an OSV-matched dependency | With either |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -73,9 +73,26 @@ Use **root Scorecard ≥7** and **dependency Scorecard ≤4** as exploratory cut
 
 Express, Axios, and Koa account for the three observed low-score cases at the primary cutoffs. Express accounts for the OSV case, with matching records on three dependency rows. Raising the root cutoff to 8 leaves only Express. Results are counts within the pilot. Dependencies with missing scores or outside the recorded inventory could change these counts. OSV matches identify affected package versions.
 
+#### What a direct-dependency scan would miss
+
+I compared direct dependencies with all recorded depths for the same five roots and exploratory thresholds above. The cohort uses the saved root scores in both scenarios. Within each root, each repository is assigned to its nearest recorded depth, using the newest usable score at that depth. Distinct repository counts are also deduplicated across the cohort. Unknown or excluded scores do not flag a root.
+
+<!-- direct-scan-table:start -->
+| Score freshness | Scope | Roots flagged | New roots flagged | Distinct low-scoring repos | Additional distinct repos |
+| --- | --- | ---: | ---: | ---: | ---: |
+| No cutoff | Direct only | 3 / 5 | 0 | 18 | 0 |
+| No cutoff | All recorded depths | 3 / 5 | 0 | 35 | 17 |
+| ≤90 days | Direct only | 3 / 5 | 0 | 17 | 0 |
+| ≤90 days | All recorded depths | 3 / 5 | 0 | 34 | 17 |
+<!-- direct-scan-table:end -->
+
+Going deeper found 17 additional distinct low-scoring repositories in each scenario, while the same three roots were flagged by the direct scan. The additional columns compare all depths with direct only within each freshness scenario. The 90-day cutoff applies to dependency scans using December 15, 2026 as the reference date. These results cover the saved, capped inventories. The three dependency rows with recorded OSV matches in this cohort are all direct.
+
+Regenerate this table with `python analyze_depth.py --as-of 2026-12-15 --update-direct-scan`. CI checks the table against the saved package data.
+
 ### 3. Shared weak points
 
-Group dependencies by ecosystem and package name across distinct roots. **30 packages** appeared in at least two trees (23 npm, 6 PyPI, 1 Go). Nine had at least one recorded Scorecard score ≤4, all in npm and each appearing in two trees. The two packages appearing in three trees, `idna` and `typing-extensions`, each had a reported score of 8.7. Three shared packages had no recorded Scorecard score. All **63 recorded rows** for shared packages had zero OSV matches in the saved lookups. These counts describe overlap within the pilot.
+Group dependencies by ecosystem and package name across distinct roots. **30 packages** appeared in at least two trees (23 npm, 6 PyPI, 1 Go). Nine had at least one recorded Scorecard score ≤4, all in npm and each appearing in two trees. The two packages appearing in three trees, `idna` and `typing-extensions`, each had a reported score of 8.7. Three shared packages had no recorded Scorecard score. All **63 recorded rows** for shared packages have a zero OSV count in the saved data. These counts describe overlap within the pilot.
 
 To reproduce the summaries, regenerate the tables with the [dataset export command](#multi-package-multi-ecosystem-dataset-export_datasetpy). For the check counts, run the export on each ecosystem's snapshot files separately and sum `zero_score_count` and `evaluated` across dependency depths in `check_depth_summary.csv`. For hidden risk, join `roots.csv` to `packages.csv` by `root_package` and apply the table thresholds to rows with `depth >= 1`. Count OSV matches only where `osv_status` is `evaluated` and `osv_vulns > 0`. For shared packages, use those dependency rows and group by `(system, package)`, counting distinct roots and retaining the observed scores and OSV status by version. See [the shared package index](dataset/shared_dependencies.csv) and [the underlying package rows](dataset/packages.csv).
 
@@ -155,7 +172,7 @@ In the Express snapshot, the two lowest-scoring dependency rows each returned ze
 
 ## Multi-Package, Multi-Ecosystem Dataset (`export_dataset.py`)
 
-To evaluate how Scorecard coverage, individual checks, scan staleness, and OSV exposure shift across transitive hops, the repository aggregates **13 saved snapshots** across **3 ecosystems** (**172 package rows**, **100% OSV evaluated**):
+To evaluate how Scorecard coverage, individual checks, scan staleness, and OSV exposure shift across transitive hops, the repository aggregates **13 saved snapshots** across **3 ecosystems** (**172 package rows**, **100% marked OSV evaluated in the exported dataset**):
 
 * **npm (6):** `express@4.21.1` (baseline), `koa@2.15.3`, `axios@1.7.9`, `helmet@8.0.0`, `chalk@5.3.0`, `dotenv@16.4.7` *(last three are zero-dependency controls)*
 * **PyPI (5):** `requests@2.32.3` (baseline), `httpx@0.28.1`, `flask@3.1.0`, `fastapi@0.115.6`, `pydantic@2.10.3`
@@ -184,7 +201,7 @@ Flask and HTTPX had higher observed means for transitive dependencies. Six roots
 
 ### Pooled results by recorded depth (`dataset/depth_summary.csv`)
 
-The table pools package rows across roots. Go fallback depths are direct and indirect labels. OSV counts are sums across package rows and can include the same advisory on multiple rows.
+The table pools package rows across roots. Scan ages use each snapshot's collection date when available, and otherwise the latest recorded Scorecard date, as the reference. Go fallback depths are direct and indirect labels. OSV counts are sums across package rows and can include the same advisory on multiple rows.
 
 | Depth | Packages | Scorecard Evaluated | Coverage | Mean Scorecard | Min Scorecard | Median Scan Age | Scans > 90d | OSV matches |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -241,7 +258,7 @@ python3 -m unittest discover -v
 
 ![Offline unit test output](docs/unittest_output.png)
 
-The **19 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also regenerates `dataset/within_root_depth.csv` and checks it against the committed file.
+The **20 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
 
 ### 2. Run Live Analysis
 

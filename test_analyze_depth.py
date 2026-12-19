@@ -1,8 +1,11 @@
 import unittest
+import csv
 from datetime import date
 from itertools import permutations
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from analyze_depth import Observation, comparisons, deduplicate, summarize
+from analyze_depth import Observation, comparisons, deduplicate, direct_scan_table, summarize
 
 
 AS_OF = date(2026, 12, 15)
@@ -15,6 +18,28 @@ def obs(name, depth, score, scanned=FRESH):
 
 
 class DepthAnalysisTests(unittest.TestCase):
+    def test_direct_scan_counts_distinct_repos_and_excludes_unknown_and_stale(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "packages.csv"
+            fields = ["root_package", "depth", "repo", "system", "package", "version",
+                      "scorecard_score", "scorecard_status", "scorecard_date"]
+            with path.open("w", newline="", encoding="utf-8") as output:
+                writer = csv.DictWriter(output, fieldnames=fields)
+                writer.writeheader()
+                for root, depth, repo, score, scanned in [
+                    ("a", 0, "root-a", 8, FRESH), ("b", 0, "root-b", 7, FRESH),
+                    ("a", 1, "direct", 3, FRESH), ("a", 2, "direct", 3, FRESH),
+                    ("a", 2, "shared", 2, FRESH), ("b", 2, "shared", 2, FRESH),
+                    ("b", 1, "stale", 1, STALE), ("b", 1, "unknown", "", FRESH),
+                ]:
+                    writer.writerow(dict(root_package=root, depth=depth, repo=repo,
+                                         system="npm", package=repo, version="1",
+                                         scorecard_score=score, scorecard_status="evaluated",
+                                         scorecard_date=scanned.isoformat()))
+            table = direct_scan_table(path, AS_OF)
+            self.assertIn("| No cutoff | All recorded depths | 2 / 2 | 0 | 3 | 1 |", table)
+            self.assertIn("| ≤90 days | All recorded depths | 2 / 2 | 1 | 2 | 1 |", table)
+
     def test_deduplication_uses_nearest_depth_and_newest_evidence(self):
         old = obs("x", 1, 3, STALE)
         current = obs("x", 1, 7)

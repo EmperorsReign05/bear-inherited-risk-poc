@@ -17,5 +17,5 @@ jobs:
         run: python3 -m unittest discover -v
       - name: Verify depth analysis artifact
         run: |
-          python3 analyze_depth.py --as-of 2026-12-15
+          python3 analyze_depth.py --as-of 2026-12-15 --check-direct-scan
           git diff --exit-code -- dataset/within_root_depth.csv

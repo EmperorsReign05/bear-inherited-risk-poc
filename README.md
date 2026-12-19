@@ -6,7 +6,58 @@ It resolves live transitive dependency trees via `deps.dev` (or ingests local Sy
 
 ---
 
-## Key Empirical Findings (Initial Verified Runs)
+## Do transitive dependencies score lower within the same tree?
+
+In the saved December 2026 pilot, **transitive dependencies scored lower in 5 of 7 comparable trees**. The median within-tree difference was **−0.65 Scorecard points** after deduplicating repositories and using scans at most 90 days old. Each comparison pairs direct and transitive dependencies from the same root. **Express and FastAPI** were the only trees where the difference stayed negative across every possible assignment of missing or stale scores within the recorded inventory.
+
+The Gin snapshot uses the Go requirements fallback, which groups all indirect dependencies at depth 2 without reconstructing their hop counts. **Excluding Gin, 4 of 6 comparable trees scored lower**, with a median difference of **−0.59 points** under the same 90-day cutoff.
+
+Run the offline analysis from the repository root:
+
+```sh
+python analyze_depth.py --as-of 2026-12-15
+```
+
+The command regenerates the [per-root CSV](dataset/within_root_depth.csv). The Gin sensitivity result uses the six remaining paired rows for `fresh_90d`.
+
+## What the BEAR pilot shows
+
+The BEAR program asks whether projects with strong Scorecard scores inherit risk from dependencies. This proof of concept uses **13 selected package-version snapshots** across npm, PyPI, and Go. It uses deps.dev or a Syft SBOM for dependency discovery and links the results to Scorecard and public OSV records. The saved dataset covers the deps.dev path. GUAC integration and a larger mentor-agreed sample are open work for the program.
+
+### 1. Common security gaps
+
+These were the checks with the most zero scores among dependency observations across the pilot. Each cell is **zero scores / evaluated check results** for that ecosystem.
+
+| Scorecard check | npm | PyPI | Go | All |
+| --- | ---: | ---: | ---: | ---: |
+| `CII-Best-Practices` | 87 / 88 | 21 / 23 | 22 / 23 | 130 / 134 |
+| `Fuzzing` | 88 / 88 | 7 / 23 | 17 / 23 | 112 / 134 |
+| `SAST` | 50 / 87 | 17 / 23 | 17 / 20 | 84 / 130 |
+| `Maintained` | 63 / 88 | 3 / 23 | 13 / 23 | 79 / 134 |
+
+A zero is the recorded check result. Missing checks and unavailable results (`-1`) are outside the denominator. Counts use dependency package rows, so repeated packages and repositories can contribute more than once. The differences describe the sampled trees and reflect both their composition and check availability.
+
+### 2. Hidden dependency risk
+
+Use **root Scorecard ≥7** and **dependency Scorecard ≤4** as exploratory cutoffs. Count each root once and require at least one recorded dependency. Five roots qualify. Three had at least one dependency scoring ≤4, and one of those three also had dependencies with public OSV matches. Scorecard covered **96 of 109** dependency rows in this group. OSV lookups were recorded for all 109.
+
+| Root Scorecard cutoff | Dependency Scorecard cutoff | Eligible roots | With a low-scoring dependency | With an OSV-matched dependency | With either |
+| --- | --- | ---: | ---: | ---: | ---: |
+| ≥7 | ≤4 | 5 | 3 | 1 | 3 |
+| ≥7 | ≤5 | 5 | 3 | 1 | 3 |
+| ≥8 | ≤4 | 1 | 1 | 1 | 1 |
+
+Express, Axios, and Koa account for the three observed low-score cases at the primary cutoffs. Express accounts for the OSV case, with matching records on three dependency rows. Raising the root cutoff to 8 leaves only Express. Results are counts within the pilot. Dependencies with missing scores or outside the recorded inventory could change these counts. OSV matches identify affected package versions.
+
+### 3. Shared weak points
+
+Group dependencies by ecosystem and package name across distinct roots. **30 packages** appeared in at least two trees (23 npm, 6 PyPI, 1 Go). Nine had at least one recorded Scorecard score ≤4, all in npm and each appearing in two trees. The two packages appearing in three trees, `idna` and `typing-extensions`, each had a reported score of 8.7. Three shared packages had no recorded Scorecard score. All **63 recorded rows** for shared packages had zero OSV matches in the saved lookups. These counts describe overlap within the pilot.
+
+To reproduce the summaries, regenerate the tables with the [dataset export command](#multi-package-multi-ecosystem-dataset-export_datasetpy). For the check counts, run the export on each ecosystem's snapshot files separately and sum `zero_score_count` and `evaluated` across dependency depths in `check_depth_summary.csv`. For hidden risk, join `roots.csv` to `packages.csv` by `root_package` and apply the table thresholds to rows with `depth >= 1`. Count OSV matches only where `osv_status` is `evaluated` and `osv_vulns > 0`. For shared packages, use those dependency rows and group by `(system, package)`, counting distinct roots and retaining the observed scores and OSV status by version. See [the shared package index](dataset/shared_dependencies.csv) and [the underlying package rows](dataset/packages.csv).
+
+The sample is exploratory. A larger study should agree on ecosystem and project selection, whether to use Criticality Score, and comparable graph coverage before estimating prevalence. Keep missing data visible, report threshold sensitivity, and describe check results as observations that can guide support for maintainers.
+
+## Baseline examples (Express and Requests)
 
 Two baseline runs (`express_bear.json` and `requests_bear.json`) illustrate why a top-level Scorecard score alone does not capture lower-scoring transitive dependencies or coverage gaps:
 
@@ -19,16 +70,14 @@ Two baseline runs (`express_bear.json` and `requests_bear.json`) illustrate why 
 | **No Scorecard Result (404)** | `fresh@0.5.2` (`github.com/jshttp/fresh`) | `certifi@2026.10.23` (`github.com/certifi/python-certifi`) |
 | **Mean Dependency Scorecard** | 5.27 | 8.80 |
 | **Lowest Evaluated Dependencies** | `escape-html@1.0.3` (depth 1): **2.0**<br>`ee-first@1.1.1` (depth 2): **2.0** | `idna@3.20.0` (depth 1): **8.7** |
-| **OSV Advisories in Sample** | 9 (`qs`: 5, `body-parser`: 2, `path-to-regexp`: 2) | 4 (`requests`: 4) |
+| **OSV matches on dependency rows** | 9 (`qs`: 5, `body-parser`: 2, `path-to-regexp`: 2) | 0 |
+| **OSV matches on the root row** | 0 | 4 |
 
 ### Live CLI Summary Output (`npm/express@4.21.1`)
 
 ![Live Express CLI summary](docs/cli_summary.png)
 
-### What These Runs Show (and What They Do Not)
-* **Low Scorecard scores do not automatically mean active advisories:** In the Express sample, `ee-first@1.1.1` (depth 2) and `escape-html@1.0.3` (depth 1) both scored **2.0** (`Maintained: 0`, `Code-Review: 0`, `SAST: 0`), while the saved OSV lookup returned **0** advisories for them. A small, stable utility library can score `0` on `Maintained` simply because it rarely needs commits. Meanwhile, all 9 OSV advisories in the sample appeared on higher-scoring direct dependencies (`qs`, `body-parser`, `path-to-regexp`).
-* **Coverage gaps can affect critical dependencies:** In `requests@2.32.3`, the three scored dependencies averaged **8.8** against the root's **7.7**, while `certifi` had no Scorecard result in that run, leaving 25% of the tree unevaluated.
-* **Scan age varies within the same tree:** Saved Scorecard scan dates across dependencies of the same root package differed by over a year.
+In the Express snapshot, the two lowest-scoring dependency rows each returned zero OSV matches. In the Requests snapshot, `certifi` had no Scorecard result, leaving one of four dependencies unevaluated. The saved Express Scorecard scans span 373 days.
 
 ---
 
@@ -39,7 +88,7 @@ Two baseline runs (`express_bear.json` and `requests_bear.json`) illustrate why 
                  |                                         |
                  v                                         v
      deps.dev v3 :dependencies                    parse_syft_sbom()
-     (BFS shortest-path depth)                  (flat inventory, depth=1)
+     (graph or Go requirements)                (graph or flat inventory)
                  \                                         /
                   +-------------------+-------------------+
                                       |  sliced to --limit (default 35)
@@ -54,7 +103,7 @@ Two baseline runs (`express_bear.json` and `requests_bear.json`) illustrate why 
           +---------------------------+---------------------------+
                                       v
                        compute_inheritance_metrics()
-                      (summary stdout + full JSON --out)
+                      (summary stdout + JSON nodes and edges via --out)
                                       |
                                       v
                             export_dataset.py
@@ -95,9 +144,7 @@ python3 export_dataset.py express_bear.json requests_bear.json samples --out-dir
 python3 generate_chart.py --dataset-dir dataset --out docs/depth_trends.svg
 ```
 
-### Does the depth signal hold within the same dependency tree?
-
-In the saved December 2026 pilot, **transitive dependencies scored lower than direct dependencies in 5 of 7 comparable trees**, with a median difference of **−0.65 Scorecard points** after deduplicating repositories and using scans at most 90 days old. **Express and FastAPI** were the only trees where that difference stayed negative for every assignment of missing or stale scores within the recorded dependency inventory.
+### Within-tree analysis method and sensitivity
 
 | Comparison | Paired roots | Lower / higher at depth ≥2 | Median difference | Negative under all missing-score assignments |
 | --- | ---: | ---: | ---: | ---: |
@@ -111,13 +158,11 @@ For each root, subtract the mean Scorecard score at depth 1 from the mean at dep
 
 Flask and HTTPX had higher observed means for transitive dependencies. Six roots lacked scored dependencies in one or both groups. The results describe these selected snapshots, which can share repositories and were collected with package and depth caps. See the coverage counts and bounds in [the per-root CSV](dataset/within_root_depth.csv).
 
-```sh
-python analyze_depth.py --as-of 2026-12-15
-```
+### Pooled results by recorded depth (`dataset/depth_summary.csv`)
 
-### Coverage, Scorecard, Staleness & OSV by Hop Depth (`dataset/depth_summary.csv`)
+The table pools package rows across roots. Go fallback depths are direct and indirect labels. OSV counts are sums across package rows and can include the same advisory on multiple rows.
 
-| Depth | Packages | Scorecard Evaluated | Coverage | Mean Scorecard | Min Scorecard | Median Scan Age | Scans > 90d | OSV Advisories |
+| Depth | Packages | Scorecard Evaluated | Coverage | Mean Scorecard | Min Scorecard | Median Scan Age | Scans > 90d | OSV matches |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **0 (Roots)** | 13 | 12 | 92.3% | **6.58** | 4.1 | 15.0d | 0.0% | 45 |
 | **1** | 92 | 83 | 90.2% | **5.47** | 2.0 | 15.0d | 16.9% | 48 |
@@ -127,7 +172,7 @@ python analyze_depth.py --as-of 2026-12-15
 
 ### Check-Level Scorecard Breakdown by Depth (`dataset/check_depth_summary.csv`)
 
-Composite score drops across hops are concentrated in maintenance and governance checks rather than binary or workflow hygiene checks:
+Selected checks have lower mean scores in deeper recorded groups, including `Maintained` and `Code-Review`. These pooled check means describe the mix of observed rows at each depth. A change in a check mean does not quantify its contribution to the composite score.
 
 | Scorecard Check | Depth 0 Mean (% Zero) | Depth 1 Mean (% Zero) | Depth 2 Mean (% Zero) | Depth 3 Mean (% Zero) |
 | :--- | :---: | :---: | :---: | :---: |
@@ -140,7 +185,7 @@ Composite score drops across hops are concentrated in maintenance and governance
 | `Binary-Artifacts` | 10.00 (0.0%) | 10.00 (0.0%) | 10.00 (0.0%) | 10.00 (0.0%) |
 | `Dangerous-Workflow` | 10.00 (0.0%) | 10.00 (0.0%) | 10.00 (0.0%) | 10.00 (0.0%) |
 
-> *Check-level availability note: Across all 146 evaluated repositories, `Signed-Releases` returned `-1` (unavailable) in **87.5%** of observations (`98/112`), `Packaging` in **74.8%** (`86/115`), and `Branch-Protection` in **23.6%** (`33/140`).*
+> *Check-level availability note: Across the Scorecard-evaluated package rows, `Signed-Releases` returned `-1` (unavailable) in **87.5%** of observations (`98/112`), `Packaging` in **74.8%** (`86/115`), and `Branch-Protection` in **23.6%** (`33/140`).*
 
 ### Monorepo Fan-In & Cross-Ecosystem Highlights (`dataset/roots.csv`)
 
@@ -157,35 +202,6 @@ Composite score drops across hops are concentrated in maintenance and governance
 | `dataset/check_depth_summary.csv` | Per-check mean score, `% zero`, and `-1` unavailable counts grouped by hop depth |
 | `dataset/monorepo_fan_in.csv` | Multi-package repository fan-in groups within each root tree |
 | `dataset/within_root_depth.csv` | Direct and transitive Scorecard means, coverage, and missing-data bounds by root and freshness cutoff |
-
-### 6-Package Aggregation Results (`104` Rows, `100%` OSV Evaluated)
-
-#### Coverage, Scorecard, and Advisories by Hop Depth (`dataset/depth_summary.csv`)
-
-| Depth | Packages | Scorecard Evaluated | Coverage | Mean Scorecard | Min Scorecard | OSV Evaluated | OSV Advisories |
-| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **0 (Roots)** | 6 | 6 | 100.0% | **7.42** | 5.7 | 6 / 6 | 45 |
-| **1** | 70 | 64 | 91.4% | **5.49** | 2.0 | 70 / 70 | 9 |
-| **2** | 22 | 18 | 81.8% | **3.84** | 2.0 | 22 / 22 | 0 |
-| **3** | 6 | 5 | 83.3% | **4.14** | 2.0 | 6 / 6 | 0 |
-| **Total** | **104** | **93** | **89.4%** | — | **2.0** | **104 / 104** | **54** |
-
-#### Notable Shared Dependencies (`dataset/shared_dependencies.csv`)
-
-Across the 6 snapshots, **19 dependencies** appeared in 2 root trees (17 npm, 2 PyPI). The lowest-scoring and unindexed shared packages illustrate inherited exposure across ecosystems:
-
-| Ecosystem | Package | Repository | Scorecard | Hop Depth | Shared Across |
-| :--- | :--- | :--- | :---: | :---: | :--- |
-| `npm` | `ee-first` | `github.com/jonathanong/ee-first` | **2.0** | 2 | `express@4.21.1`, `koa@2.15.3` |
-| `npm` | `escape-html` | `github.com/component/escape-html` | **2.0** | 1 | `express@4.21.1`, `koa@2.15.3` |
-| `npm` | `debug` | `github.com/visionmedia/debug` | **2.8** | 1 | `express@4.21.1`, `koa@2.15.3` |
-| `npm` | `depd` | `github.com/dougwilson/nodejs-depd` | **2.8** | 1–2 | `express@4.21.1`, `koa@2.15.3` |
-| `npm` | `destroy` | `github.com/stream-utils/destroy` | **2.8** | 1–2 | `express@4.21.1`, `koa@2.15.3` |
-| `npm` | `has-tostringtag` | `github.com/inspect-js/has-tostringtag` | **3.8** | 2–3 | `axios@1.7.9`, `koa@2.15.3` |
-| `npm` | `fresh` | `github.com/jshttp/fresh` | *unindexed* | 1 | `express@4.21.1`, `koa@2.15.3` |
-| `pypi` | `certifi` | `github.com/certifi/python-certifi` | *unindexed* | 1 | `httpx@0.28.1`, `requests@2.32.3` |
-
-*Note: All 19 shared dependencies returned `0` OSV advisories in these snapshots, reinforcing that low Scorecard scores and missing Scorecard coverage can surface maintenance or visibility gaps independent of current advisory counts.*
 
 ---
 
@@ -209,7 +225,7 @@ The **19 offline tests** cover analyzer behavior, snapshot export, and within-tr
 # Analyze an npm package dependency tree (prints JSON summary to stdout)
 python3 bear_poc.py --system npm --package express --version 4.21.1 --max-depth 3 --limit 35
 
-# Save the full summary + enriched node list to JSON
+# Save the summary, enriched nodes, and edges to JSON
 python3 bear_poc.py --system npm --package express --version 4.21.1 --max-depth 3 --limit 35 --out express_bear.json
 
 # Analyze a PyPI package dependency tree
@@ -234,10 +250,11 @@ python3 bear_poc.py --sbom sbom.json --out local_sbom_bear.json
 | `--package` | — | Package name (e.g., `express`, `requests`) |
 | `--version` | — | Exact package version (e.g., `4.21.1`) |
 | `--sbom` | — | Path to a local Syft CycloneDX or SPDX JSON SBOM |
-| `--max-depth` | `3` | Maximum BFS hop depth from root when querying `deps.dev` |
+| `--max-depth` | `3` | Maximum traversal depth for dependency graphs and depth cutoff for the Go requirements fallback |
 | `--limit` | `35` | Maximum number of packages queried against external APIs |
 | `--decay` | `0.7` | Depth decay factor (`lambda in (0, 1]`) for the exploratory risk index |
-| `--out` | — | File path to write the full `{ "summary": ..., "nodes": [...] }` JSON |
+| `--cache-dir` | — | Optional directory for caching HTTP 200 and 404 API responses |
+| `--out` | — | File path for the JSON report with `summary`, `nodes`, and `edges` |
 
 ---
 
@@ -248,7 +265,7 @@ python3 bear_poc.py --sbom sbom.json --out local_sbom_bear.json
 * `analyze_depth.py` — Within-tree Scorecard comparisons using the exported package data.
 * `test_bear_poc.py`, `test_export_dataset.py`, and `test_analyze_depth.py` — Offline `unittest` suite run by GitHub Actions.
 * `express_bear.json` & `requests_bear.json` — Baseline pre-update snapshots (preserved for reproducibility; newer runs in `samples/` emit `osv_status`, `osv_totals_scope`, and `inherited_risk_status`).
-* `samples/` — Additional npm and PyPI snapshots (`koa`, `axios`, `httpx`, `flask`).
+* `samples/` — Additional npm, PyPI, and Go snapshots.
 * `dataset/` — Exported CSV tables and within-tree analysis for all 13 snapshots.
 * `docs/` — Verified CLI summary and offline test screenshots.
 
@@ -257,8 +274,8 @@ python3 bear_poc.py --sbom sbom.json --out local_sbom_bear.json
 ## Current Scope & Known Limitations
 
 * **Package cap:** Live runs default to `--limit 35` nodes to keep uncached traffic polite to public APIs.
-* **Flat SBOM mode:** `--sbom` reads CycloneDX (`components`) and SPDX (`packages`) files as a flat inventory (`depth = 1`) without reconstructing transitive dependency edges.
-* **No stored edge list:** Exported JSON files record enriched nodes and shortest-path `depth`, not raw directed parent-child edges.
+* **SBOM graph coverage:** CycloneDX and SPDX JSON inputs with usable dependency relationships support shortest-path depth reconstruction. Flat inventories assign packages to depth 1 and have an empty edge list.
+* **Exported graph coverage:** Current JSON reports include an `edges` array for relationships between retained nodes. The older Express and Requests snapshots record node depths only. The Go requirements fallback records direct edges and groups indirect entries at depth 2.
 * **Version-level OSV only:** OSV matches reflect version-level advisory counts and do not validate function-level reachability.
-* **No GUAC integration or persistent cache yet:** Queries go directly to `deps.dev`, OpenSSF Scorecard, and OSV.dev with no GUAC collector layer or local disk cache yet.
-* **No monorepo deduplication or dev/runtime split:** Multiple packages resolving to the same GitHub repository are evaluated independently, and `deps.dev` nodes are not yet partitioned by runtime vs. development scope.
+* **API access and caching:** The CLI queries `deps.dev`, OpenSSF Scorecard, and OSV.dev directly, without a GUAC collector. Use `--cache-dir` to reuse successful responses and HTTP 404 results across runs.
+* **Package-level scan output:** Packages sharing a repository remain separate in the live report. The within-tree analysis can deduplicate them. Dependency nodes are not partitioned by runtime and development scope.

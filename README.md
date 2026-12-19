@@ -95,6 +95,26 @@ python3 export_dataset.py express_bear.json requests_bear.json samples --out-dir
 python3 generate_chart.py --dataset-dir dataset --out docs/depth_trends.svg
 ```
 
+### Does the depth signal hold within the same dependency tree?
+
+In the saved December 2026 pilot, **transitive dependencies scored lower than direct dependencies in 5 of 7 comparable trees**, with a median difference of **−0.65 Scorecard points** after deduplicating repositories and using scans at most 90 days old. **Express and FastAPI** were the only trees where that difference stayed negative for every assignment of missing or stale scores within the recorded dependency inventory.
+
+| Comparison | Paired roots | Lower / higher at depth ≥2 | Median difference | Negative under all missing-score assignments |
+| --- | ---: | ---: | ---: | ---: |
+| Package rows, no freshness cutoff | 7 | 5 / 2 | −0.87 | 2 |
+| One observation per repo per root | 7 | 5 / 2 | −0.90 | 2 |
+| Deduplicated, ≤30 days old | 7 | 5 / 2 | −0.74 | 2 |
+| Deduplicated, ≤90 days old | 7 | 5 / 2 | −0.65 | 2 |
+| Deduplicated, ≤180 days old | 7 | 5 / 2 | −0.74 | 2 |
+
+For each root, subtract the mean Scorecard score at depth 1 from the mean at depths ≥2. The median gives each paired root equal weight. Each repository counts once, at its nearest recorded depth, using the newest usable score at that depth. Packages without a repository mapping contribute one unknown observation per package version. The freshness cutoffs use **2026-12-15**, the collection date of the 11 timestamped snapshots. The observed averages use available scores. The missing-data bounds give the smallest and largest possible difference when each unknown or excluded score varies from 0 to 10 among the recorded dependencies.
+
+Flask and HTTPX had higher observed means for transitive dependencies. Six roots lacked scored dependencies in one or both groups. The results describe these selected snapshots, which can share repositories and were collected with package and depth caps. See the coverage counts and bounds in [the per-root CSV](dataset/within_root_depth.csv).
+
+```sh
+python analyze_depth.py --as-of 2026-12-15
+```
+
 ### Coverage, Scorecard, Staleness & OSV by Hop Depth (`dataset/depth_summary.csv`)
 
 | Depth | Packages | Scorecard Evaluated | Coverage | Mean Scorecard | Min Scorecard | Median Scan Age | Scans > 90d | OSV Advisories |
@@ -136,6 +156,7 @@ Composite score drops across hops are concentrated in maintenance and governance
 | `dataset/depth_summary.csv` | Coverage %, mean/min Scorecard, scan-age staleness (`median`, `>90d`), and OSV counts by depth |
 | `dataset/check_depth_summary.csv` | Per-check mean score, `% zero`, and `-1` unavailable counts grouped by hop depth |
 | `dataset/monorepo_fan_in.csv` | Multi-package repository fan-in groups within each root tree |
+| `dataset/within_root_depth.csv` | Direct and transitive Scorecard means, coverage, and missing-data bounds by root and freshness cutoff |
 
 ### 6-Package Aggregation Results (`104` Rows, `100%` OSV Evaluated)
 
@@ -180,15 +201,7 @@ python3 -m unittest discover -v
 
 ![Offline unit test output](docs/unittest_output.png)
 
-The **8 offline tests** (`test_bear_poc.py` and `test_export_dataset.py`) verify:
-1. TLS verification remains enabled (`CERT_REQUIRED`, `check_hostname=True`) after certificate errors.
-2. Failed OSV batch lookups return `status: "unknown"` and `count: null` (never `0`).
-3. Short/truncated OSV batch responses preserve all packages and mark missing entries `unknown`.
-4. Confirmed zero-match OSV responses return `status: "evaluated"` and `count: 0`.
-5. Offline metric computation on the saved `express_bear.json` fixture.
-6. Summary returns `total_osv_vulnerabilities: null` and `osv_totals_scope: "none_evaluated"` when all OSV lookups fail.
-7. Partial OSV coverage sets `osv_totals_scope: "evaluated_packages_only"` and `inherited_risk_status: "partial_osv_coverage"`.
-8. Multi-snapshot CSV aggregation accurately computes shared dependencies across roots, scan-date span in days, and per-depth unknown vs. evaluated OSV totals.
+The **19 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also regenerates `dataset/within_root_depth.csv` and checks it against the committed file.
 
 ### 2. Run Live Analysis
 
@@ -232,10 +245,11 @@ python3 bear_poc.py --sbom sbom.json --out local_sbom_bear.json
 
 * `bear_poc.py` — Zero-dependency CLI analyzer (`deps.dev`, OpenSSF Scorecard, OSV.dev, Syft SBOM parser).
 * `export_dataset.py` — Multi-snapshot aggregator generating `dataset/*.csv` (`roots`, `packages`, `shared_dependencies`, `depth_summary`).
-* `test_bear_poc.py` & `test_export_dataset.py` — 8 offline `unittest` tests (run via GitHub Actions CI).
+* `analyze_depth.py` — Within-tree Scorecard comparisons using the exported package data.
+* `test_bear_poc.py`, `test_export_dataset.py`, and `test_analyze_depth.py` — Offline `unittest` suite run by GitHub Actions.
 * `express_bear.json` & `requests_bear.json` — Baseline pre-update snapshots (preserved for reproducibility; newer runs in `samples/` emit `osv_status`, `osv_totals_scope`, and `inherited_risk_status`).
 * `samples/` — Additional npm and PyPI snapshots (`koa`, `axios`, `httpx`, `flask`).
-* `dataset/` — Exported relational CSV tables built from all 6 snapshots.
+* `dataset/` — Exported CSV tables and within-tree analysis for all 13 snapshots.
 * `docs/` — Verified CLI summary and offline test screenshots.
 
 ---

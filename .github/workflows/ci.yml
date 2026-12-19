@@ -15,3 +15,7 @@ jobs:
           python-version: "3.12"
       - name: Run offline unit tests
         run: python3 -m unittest discover -v
+      - name: Verify depth analysis artifact
+        run: |
+          python3 analyze_depth.py --as-of 2026-12-15
+          git diff --exit-code -- dataset/within_root_depth.csv

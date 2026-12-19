@@ -125,30 +125,36 @@ In the Express snapshot, the two lowest-scoring dependency rows each returned ze
 ## Architecture & Pipeline
 
 ```text
-  (--system / --package / --version)          (--sbom cyclonedx|spdx.json)
-                 |                                         |
-                 v                                         v
-     deps.dev v3 :dependencies                    parse_syft_sbom()
-     (graph or Go requirements)                (graph or flat inventory)
-                 \                                         /
-                  +-------------------+-------------------+
-                                      |  sliced to --limit (default 35)
-                                      v
-          +---------------------------+---------------------------+
-          |                           |                           |
-          v                           v                           v
-   deps.dev version API      OpenSSF Scorecard API         OSV.dev querybatch
-   (SOURCE_REPO / HOMEPAGE   (score, date, checks,         (1:1 index-aligned;
-    -> [github.com/org/repo](https://github.com/org/repo))   or unindexed / no_repo)       evaluated | unknown)
-          |                           |                           |
-          +---------------------------+---------------------------+
-                                      v
-                       compute_inheritance_metrics()
-                      (summary stdout + JSON nodes and edges via --out)
-                                      |
-                                      v
-                            export_dataset.py
-          (roots.csv, packages.csv, shared_dependencies.csv, depth_summary.csv)
+ Package coordinates                Syft SBOM
+ (system, name, version)            (CycloneDX or SPDX)
+           |                                |
+           v                                v
+ deps.dev dependency graph       SBOM graph or flat inventory
+ (Go requirements fallback)                |
+           \                                /
+            +-----------+------------------+
+                        |
+                   Apply --limit
+                        |
+                        v
+              OSV batch lookup
+                        |
+                        v
+        Resolve repositories via deps.dev
+                        |
+                        v
+             Look up Scorecard results
+                        |
+                        v
+        Enrich nodes and compute metrics
+                        |
+                        v
+       Summary on stdout; JSON via --out
+              (summary, nodes, edges)
+                        |
+                        v
+       export_dataset.py reads saved JSON
+                and writes CSV tables
 ```
 
 * **Zero third-party dependencies:** Both `bear_poc.py` and `export_dataset.py` run exclusively on the Python 3 standard library (`urllib.request`, `ssl`, `json`, `csv`, `argparse`, `unittest`).

@@ -20,7 +20,7 @@ python analyze_depth.py --as-of 2026-12-15
 
 The command regenerates the [per-root CSV](dataset/within_root_depth.csv). The Gin sensitivity result uses the six remaining paired rows for `fresh_90d`.
 
-### Hand audit of Express and Flask
+### Audit of Express and Flask
 
 I traced one direct and one transitive dependency in each saved snapshot. The cutoff includes scans dated September 16 through December 15, 2026.
 
@@ -28,8 +28,6 @@ I traced one direct and one transitive dependency in each saved snapshot. The cu
 | --- | --- | --- |
 | Express 4.21.1 | `accepts@1.3.8` scored **6.7** on July 6. Its scan was **162 days** old, so I excluded it. [Snapshot](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/express_bear.json#L59-L67) · [Package row](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/packages.csv#L3) | `ee-first@1.1.1` scored **2.0** on November 30. Its **15-day-old** scan passed. The saved snapshot records depth 2 and contains no parent edges. [Snapshot](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/express_bear.json#L1014-L1022) · [Package row](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/packages.csv#L36) |
 | Flask 3.1.0 | `jinja2@3.1.6` scored **5.9** on November 30. Its **15-day-old** scan passed. [Flask → Jinja2 edge](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/samples/flask_bear.json#L292-L294) · [Package row](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/packages.csv#L77) | `markupsafe@3.0.4` scored **7.3** on November 30. Its **15-day-old** scan passed. [Jinja2 → MarkupSafe edge](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/samples/flask_bear.json#L302-L304) · [Package row](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/packages.csv#L79) |
-
-The counts below are scored repositories out of the total after deduplication within each root.
 
 | Root | Direct mean at 90 days | Transitive mean at 90 days | Transitive minus direct |
 | --- | ---: | ---: | ---: |
@@ -40,14 +38,15 @@ The counts below are scored repositories out of the total after deduplication wi
 
 #### My observations
 
-- I was surprised that Flask’s entire transitive mean came from one repository. MarkupSafe scored 7.3, above the four scored direct dependencies’ mean of 6.15. [Flask package rows](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/packages.csv#L74-L79)
+- Flask’s entire transitive mean came from one repository. MarkupSafe scored 7.3, above the four scored direct dependencies’ mean of 6.15. [Flask package rows](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/packages.csv#L74-L79)
 - All four scored Flask direct dependencies passed the cutoff. Blinker had no score, and even giving it a 10 would leave the transitive mean 0.38 points higher. [Blinker row](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/packages.csv#L74) · [Flask bounds](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/within_root_depth.csv#L50)
 - For Express, the cutoff removed nine older direct scores and lowered the direct mean from 5.543 to 4.995. All three transitive scores were 2.8 or lower and passed the cutoff, so their mean stayed at 2.533. [Express before the cutoff](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/within_root_depth.csv#L28) · [Transitive package rows](https://github.com/EmperorsReign05/bear-inherited-risk-poc/blob/34ab471e091016a5827adeecf8959e2e00bac343/dataset/packages.csv#L34-L36)
+- I’d read Flask as a clear reversal in this saved tree, with one transitive repository carrying the result.
 - Next I’d repeat the comparison across Flask versions with verified dependency edges and a common scan window. I’d look for versions with several scored transitive repositories to see whether the reversal holds.
 
-## What the BEAR pilot shows
+## What I found in the BEAR pilot
 
-The BEAR program asks whether projects with strong Scorecard scores inherit risk from dependencies. This proof of concept uses **13 selected package-version snapshots** across npm, PyPI, and Go. It uses deps.dev or a Syft SBOM for dependency discovery and links the results to Scorecard and public OSV records. The saved dataset covers the deps.dev path. GUAC integration and a larger mentor-agreed sample are open work for the program.
+I wanted to see whether projects with high Scorecard scores still depend on packages with low scores or known vulnerabilities. For this pilot, I analyzed **13 selected package-version snapshots** across npm, PyPI, and Go. I used deps.dev to build the saved dataset and linked the packages to Scorecard and public OSV records. The CLI also accepts Syft SBOMs. GUAC integration and a larger mentor-agreed sample are open work for the program.
 
 ### 1. Common security gaps
 

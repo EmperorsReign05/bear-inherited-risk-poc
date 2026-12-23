@@ -17,5 +17,10 @@ jobs:
         run: python3 -m unittest discover -v
       - name: Verify depth analysis artifact
         run: |
-          python3 analyze_depth.py --as-of 2026-12-15 --check-direct-scan
-          git diff --exit-code -- dataset/within_root_depth.csv
+          mkdir -p /tmp/bear-check
+          python3 export_dataset.py express_bear.json requests_bear.json samples --out-dir /tmp/bear-check
+          python3 analyze_depth.py --packages /tmp/bear-check/packages.csv --as-of 2026-12-15 --out /tmp/bear-check/within_root_depth.csv --check-direct-scan
+          python3 analyze_uncertainty.py --packages /tmp/bear-check/packages.csv --as-of 2026-12-15 --out /tmp/bear-check/uncertainty_bounds.csv
+          for file in roots.csv packages.csv shared_dependencies.csv depth_summary.csv check_depth_summary.csv monorepo_fan_in.csv within_root_depth.csv uncertainty_bounds.csv; do
+            diff -u "dataset/$file" "/tmp/bear-check/$file"
+          done

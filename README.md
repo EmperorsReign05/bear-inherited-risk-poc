@@ -90,6 +90,26 @@ Going deeper found 18 additional distinct low-scoring repositories in each scena
 
 Regenerate this table with `python analyze_depth.py --as-of 2026-12-15 --update-direct-scan`. CI checks the table against the saved package data.
 
+#### Scorecard uncertainty in the recorded inventory
+
+Inspired by the missing-data discussion in [BEAR issue #129](https://github.com/ossf/wg-bear/issues/129), I report bounds for the fraction of low-scoring dependencies among each root's **recorded** inventory. The cohort uses saved root scores ≥7, and a dependency score ≤4 is low. Repository observations are deduplicated within each root at the nearest recorded depth. An unmapped package-version is an unknown observation. Scans older than 90 days, missing dates, and missing scores are unknown. Root scores use the saved values without a freshness cutoff. The reference date is December 15, 2026.
+
+| Root | Low / recorded observations | Unknown | Possible low-score fraction |
+| --- | ---: | ---: | ---: |
+| Express | 12 / 34 | 10 | 35.3–64.7% |
+| Axios | 7 / 14 | 3 | 50.0–71.4% |
+| Koa | 23 / 50 | 15 | 46.0–76.0% |
+| Requests | 0 / 4 | 1 | 0.0–25.0% |
+| Flask | 0 / 6 | 1 | 0.0–16.7% |
+
+The lower bound is low / total. The upper bound treats every unknown as low. Three roots have at least one observed low-score dependency. Requests and Flask have no observed low score and each has an unknown. The all-recorded calculation uses historical depth labels solely to choose between duplicate observations, including labels that cannot be verified from saved edges. The [generated CSV](dataset/uncertainty_bounds.csv) also reports direct-only bounds using saved edges, counts missing or stale inputs, and marks unavailable Scorecard versions. Express and Requests have no verified-direct inventory in the saved snapshots.
+
+For an **illustrative 20% threshold**, Requests spans 0–25%. Its unscored `certifi` observation could change the conclusion if its score were established. Flask's direct-only interval is 0–20%, so its unscored `blinker` observation could also reach the threshold. The threshold is a triage example, not a recommended cutoff. These bounds describe only recorded observations and are not statistical confidence intervals or estimates of dependencies missing from capped graphs.
+
+Regenerate the table with `python analyze_uncertainty.py --as-of 2026-12-15`. Use `--threshold` to change the percentage used by the CSV triage flag. A separate bound for the existing depth-decayed index is not reported because unknown path depths and unobserved dependencies leave its weights and inventory undefined.
+
+Implementation and analysis were developed with AI assistance and checked against the saved data.
+
 ### 3. Shared weak points
 
 Group dependencies by ecosystem and package name across distinct roots. **30 packages** appeared in at least two trees (23 npm, 6 PyPI, 1 Go). Nine had at least one recorded Scorecard score ≤4, all in npm and each appearing in two trees. The two packages appearing in three trees, `idna` and `typing-extensions`, each had a reported score of 8.7. Three shared packages had no recorded Scorecard score. All **63 recorded rows** for shared packages have a zero OSV count in the saved data. These counts describe overlap within the pilot.
@@ -249,7 +269,8 @@ Selected checks have lower mean scores in deeper recorded groups, including `Mai
 | `dataset/depth_summary.csv` | Coverage %, mean/min Scorecard, scan-age staleness (`median`, `>90d`), and OSV counts by depth |
 | `dataset/check_depth_summary.csv` | Per-check mean score, `% zero`, and `-1` unavailable counts grouped by hop depth |
 | `dataset/monorepo_fan_in.csv` | Multi-package repository fan-in groups within each root tree |
-| `dataset/within_root_depth.csv` | Direct and transitive Scorecard means, coverage, and missing-data bounds by root and freshness cutoff |
+| `dataset/within_root_depth.csv` | Graph-supported direct and transitive Scorecard means, coverage, and missing-data bounds |
+| `dataset/uncertainty_bounds.csv` | Recorded-inventory and verified-direct low-score bounds with an illustrative triage threshold |
 
 ---
 
@@ -265,7 +286,7 @@ python3 -m unittest discover -v
 
 ![Offline unit test output](docs/unittest_output.png)
 
-The **26 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
+The **27 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
 
 ### 2. Run Live Analysis
 
@@ -310,7 +331,8 @@ python3 bear_poc.py --sbom sbom.json --out local_sbom_bear.json
 
 * `bear_poc.py` — Zero-dependency CLI analyzer (`deps.dev`, OpenSSF Scorecard, OSV.dev, Syft SBOM parser).
 * `export_dataset.py` — Multi-snapshot aggregator generating `dataset/*.csv` (`roots`, `packages`, `shared_dependencies`, `depth_summary`).
-* `analyze_depth.py` — Within-tree Scorecard comparisons using the exported package data.
+* `analyze_depth.py` — Within-tree Scorecard comparisons using graph-supported depth.
+* `analyze_uncertainty.py` — Low-score bounds and threshold triage over the recorded inventory.
 * `test_bear_poc.py`, `test_export_dataset.py`, and `test_analyze_depth.py` — Offline `unittest` suite run by GitHub Actions.
 * `express_bear.json` & `requests_bear.json` — Baseline pre-update snapshots (preserved for reproducibility; newer runs in `samples/` emit `osv_status`, `osv_totals_scope`, and `inherited_risk_status`).
 * `samples/` — Additional npm, PyPI, and Go snapshots.

@@ -1,0 +1,11 @@
+root,scope,total,low,known,unknown,missing_score,missing_date,stale,version_unavailable,lower_pct,upper_pct,threshold_pct,triage,depth_basis
+npm/axios@1.7.9,all_recorded,14,7,11,3,2,0,1,14,50.0,71.4,20,above,recorded_labels
+npm/axios@1.7.9,verified_direct,3,1,3,0,0,0,0,3,33.3,33.3,20,above,saved_edges
+npm/express@4.21.1,all_recorded,34,12,24,10,1,0,9,34,35.3,64.7,20,above,recorded_labels
+npm/express@4.21.1,verified_direct,0,0,0,0,0,0,0,0,,,20,no_verified_inventory,saved_edges
+npm/koa@2.15.3,all_recorded,50,23,35,15,8,0,7,50,46.0,76.0,20,above,recorded_labels
+npm/koa@2.15.3,verified_direct,23,9,16,7,1,0,6,23,39.1,69.6,20,above,saved_edges
+pypi/flask@3.1.0,all_recorded,6,0,5,1,1,0,0,6,0.0,16.7,20,below,recorded_labels
+pypi/flask@3.1.0,verified_direct,5,0,4,1,1,0,0,5,0.0,20.0,20,straddles,saved_edges
+pypi/requests@2.32.3,all_recorded,4,0,3,1,1,0,0,4,0.0,25.0,20,straddles,recorded_labels
+pypi/requests@2.32.3,verified_direct,0,0,0,0,0,0,0,0,,,20,no_verified_inventory,saved_edges

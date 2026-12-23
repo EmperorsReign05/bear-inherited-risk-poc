@@ -562,6 +562,12 @@ def fetch_osv_results(packages: List[Dict[str, Any]], include_details: bool = Fa
     for pos, (idx, _) in enumerate(query_items):
         if pos < len(results) and isinstance(results[pos], dict):
             vulns = results[pos].get("vulns", [])
+            if not isinstance(vulns, list) or any(
+                not isinstance(v, dict) or not isinstance(v.get("id"), str) or not v["id"]
+                for v in vulns
+            ):
+                out[idx] = {"status": "unknown", "count": None, "reason": "invalid_response"}
+                continue
             entry: Dict[str, Any] = {"status": "evaluated", "count": len(vulns)}
             if include_details:
                 vuln_ids = [v["id"] for v in vulns if isinstance(v, dict) and v.get("id")]

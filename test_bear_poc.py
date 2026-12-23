@@ -12,6 +12,16 @@ import bear_poc
 
 
 class TestBearPoc(unittest.TestCase):
+    def test_malformed_osv_results_are_unknown(self) -> None:
+        packages = [{"system": "npm", "name": "example", "version": "1"}]
+        for vulns in (None, {}, [None], [{}], [{"id": ""}]):
+            with self.subTest(vulns=vulns), mock.patch.object(
+                bear_poc, "http_json", return_value=(200, {"results": [{"vulns": vulns}]})
+            ):
+                result = bear_poc.fetch_osv_results(packages)
+                self.assertEqual(result[0]["status"], "unknown")
+                self.assertIsNone(result[0]["count"])
+
     def setUp(self) -> None:
         bear_poc.set_cache_dir(None)
         bear_poc._VULN_MEM_CACHE.clear()

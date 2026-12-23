@@ -102,7 +102,7 @@ Inspired by the missing-data discussion in [BEAR issue #129](https://github.com/
 | Requests | 0 / 4 | 1 | 0.0–25.0% |
 | Flask | 0 / 6 | 1 | 0.0–16.7% |
 
-The lower bound is low / total. The upper bound treats every unknown as low. Three roots have at least one observed low-score dependency. Requests and Flask have no observed low score and each has an unknown. The all-recorded calculation uses historical depth labels solely to choose between duplicate observations, including labels that cannot be verified from saved edges. The [generated CSV](dataset/uncertainty_bounds.csv) also reports direct-only bounds using saved edges, counts missing or stale inputs, and marks unavailable Scorecard versions. Express and Requests have no verified-direct inventory in the saved snapshots.
+The lower bound is low / total. The upper bound treats every unknown as low. Three roots have at least one observed low-score dependency. Requests and Flask have no observed low score and each has an unknown. The all-recorded calculation uses historical depth labels solely to choose between duplicate observations, including labels that cannot be verified from saved edges. The [generated CSV](dataset/uncertainty_bounds.csv) also reports direct-only bounds using saved edges, counts missing or stale inputs, and marks unavailable Scorecard versions. Express and Requests have no verified-direct inventory in the saved snapshots. Direct-only bounds cover the rows supported by saved edges; observations with unverified depth could include additional direct dependencies.
 
 For an **illustrative 20% threshold**, Requests spans 0–25%. Its unscored `certifi` observation could change the conclusion if its score were established. Flask's direct-only interval is 0–20%, so its unscored `blinker` observation could also reach the threshold. The threshold is a triage example, not a recommended cutoff. These bounds describe only recorded observations and are not statistical confidence intervals or estimates of dependencies missing from capped graphs.
 
@@ -319,7 +319,7 @@ python3 bear_poc.py --sbom sbom.json --out local_sbom_bear.json
 | `--package` | — | Package name (e.g., `express`, `requests`) |
 | `--version` | — | Exact package version (e.g., `4.21.1`) |
 | `--sbom` | — | Path to a local Syft CycloneDX or SPDX JSON SBOM |
-| `--max-depth` | `3` | Maximum traversal depth for dependency graphs and depth cutoff for the Go requirements fallback |
+| `--max-depth` | `3` | Maximum measured graph traversal depth. The Go fallback retains indirect requirements with unknown depth when the limit is at least 1 |
 | `--limit` | `35` | Maximum number of packages queried against external APIs |
 | `--decay` | `0.7` | Depth decay factor (`lambda in (0, 1]`) for the exploratory risk index |
 | `--cache-dir` | — | Optional directory for caching HTTP 200 and 404 API responses |
@@ -333,7 +333,7 @@ python3 bear_poc.py --sbom sbom.json --out local_sbom_bear.json
 * `export_dataset.py` — Multi-snapshot aggregator generating `dataset/*.csv` (`roots`, `packages`, `shared_dependencies`, `depth_summary`).
 * `analyze_depth.py` — Within-tree Scorecard comparisons using graph-supported depth.
 * `analyze_uncertainty.py` — Low-score bounds and threshold triage over the recorded inventory.
-* `test_bear_poc.py`, `test_export_dataset.py`, and `test_analyze_depth.py` — Offline `unittest` suite run by GitHub Actions.
+* `test_bear_poc.py`, `test_export_dataset.py`, `test_analyze_depth.py`, and `test_analyze_uncertainty.py` — Offline `unittest` suite run by GitHub Actions.
 * `express_bear.json` & `requests_bear.json` — Baseline pre-update snapshots (preserved for reproducibility; newer runs in `samples/` emit `osv_status`, `osv_totals_scope`, and `inherited_risk_status`).
 * `samples/` — Additional npm, PyPI, and Go snapshots.
 * `dataset/` — Exported CSV tables and within-tree analysis for all 13 snapshots.

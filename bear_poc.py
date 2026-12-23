@@ -597,7 +597,9 @@ def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) ->
 
     weighted_risk_sum = 0.0
     weight_total = 0.0
-    incomplete_osv_in_risk = False
+    incomplete_osv_in_risk = any(
+        d.get("osv_status") != "evaluated" or d.get("osv_vulns") is None for d in deps
+    )
     for d in evaluated_deps:
         w = decay ** d["depth"]
         base_risk = 10.0 - d["scorecard"]["score"]
@@ -611,8 +613,13 @@ def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) ->
         weight_total += w
 
     inherited_risk_index = round(weighted_risk_sum / weight_total, 2) if weight_total > 0 else None
+    missing_scorecard = len(evaluated_deps) < len(deps)
     if inherited_risk_index is None:
         inherited_risk_status = "not_evaluated"
+    elif missing_scorecard and incomplete_osv_in_risk:
+        inherited_risk_status = "partial_scorecard_and_osv_coverage"
+    elif missing_scorecard:
+        inherited_risk_status = "partial_scorecard_coverage"
     elif incomplete_osv_in_risk:
         inherited_risk_status = "partial_osv_coverage"
     else:
@@ -647,6 +654,7 @@ def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) ->
         "root_scorecard": root["scorecard"]["score"],
         "total_dependencies_analyzed": len(deps),
         "scorecard_evaluated_dependencies": len(evaluated_deps),
+        "scorecard_missing_dependencies": len(deps) - len(evaluated_deps),
         "scorecard_coverage_pct": coverage_pct,
         "missing_data_breakdown": {
             "no_repo_mapping": sum(1 for d in deps if d["scorecard"]["status"] == "no_repo_mapping"),

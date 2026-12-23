@@ -171,6 +171,7 @@ In the Express snapshot, the two lowest-scoring dependency rows each returned ze
 * **Summary metrics reflect coverage honestly:**
   * Returns `total_osv_vulnerabilities: null` and `osv_totals_scope: "none_evaluated"` if every OSV lookup fails.
   * Marks partial OSV runs as `osv_totals_scope: "evaluated_packages_only"` and `inherited_risk_status: "partial_osv_coverage"`.
+  * Marks the exploratory inherited-risk index as partial when any dependency lacks a Scorecard score or OSV result. Existing saved snapshots retain their original status values.
   * Splits missing Scorecard data into `no_repo_mapping` vs. `unindexed_by_scorecard` alongside `scorecard_coverage_pct`.
 * **Cross-schema aggregation safety:** `export_dataset.py` normalizes both legacy snapshots and current snapshots without turning missing OSV counts into zeros, and reports `scan_date_span_days` per root tree.
 

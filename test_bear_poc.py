@@ -115,6 +115,13 @@ class TestBearPoc(unittest.TestCase):
         self.assertEqual(summary["osv_totals_scope"], "evaluated_packages_only")
         self.assertEqual(summary["inherited_risk_status"], "partial_osv_coverage")
 
+    def test_missing_scorecard_never_reports_complete_risk(self) -> None:
+        report = json.loads((Path(__file__).parent / "samples" / "axios_bear.json").read_text(encoding="utf-8"))
+        summary = bear_poc.compute_inheritance_metrics(report["nodes"], decay=0.7)
+        self.assertEqual(summary["scorecard_evaluated_dependencies"], 12)
+        self.assertEqual(summary["scorecard_missing_dependencies"], 2)
+        self.assertEqual(summary["inherited_risk_status"], "partial_scorecard_coverage")
+
     def test_cyclonedx_sbom_reconstructs_bfs_depths_and_edges(self) -> None:
         sbom = {
             "bomFormat": "CycloneDX",

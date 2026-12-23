@@ -7,6 +7,18 @@ from export_dataset import aggregate_snapshots, normalize_node
 
 
 class TestExportDataset(unittest.TestCase):
+    def test_depth_requires_a_saved_path_from_the_root(self) -> None:
+        snapshot = {"summary": {"root_package": "npm/root@1", "graph_mode": "deps_dev_graph"},
+                    "nodes": [{"system": "npm", "name": "root", "version": "1", "depth": 0},
+                              {"system": "npm", "name": "a", "version": "1", "depth": 1},
+                              {"system": "npm", "name": "b", "version": "1", "depth": 2}],
+                    "edges": [{"source": "npm/root@1", "target": "npm/a@1"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.json"
+            path.write_text(json.dumps(snapshot), encoding="utf-8")
+            rows = aggregate_snapshots([path])["packages"]
+        self.assertEqual([r["depth_evidence"] for r in rows], ["recorded_graph", "recorded_graph", "unverified"])
+
     def test_legacy_numeric_osv_count_is_unverified(self) -> None:
         row = normalize_node("npm/root@1", {"name": "a", "version": "1", "depth": 1, "osv_vulns": 0})
         self.assertEqual(row["osv_status"], "legacy_unverified")

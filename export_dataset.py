@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import datetime
 from pathlib import Path
 from statistics import median
@@ -90,7 +90,7 @@ def normalize_node(root_package: str, node: dict[str, Any]) -> dict[str, Any]:
         "system": node.get("system") or (root_package.split("/", 1)[0] if "/" in root_package else ""),
         "package": pkg_name,
         "version": version,
-        "depth": int(node.get("depth", 0)),
+        "depth": int(node["depth"]) if node.get("depth") is not None else None,
         "repo": (node.get("repo") or node.get("repository") or "").strip().lower(),
         "scorecard_score": score,
         "scorecard_date": scan_date,
@@ -118,6 +118,27 @@ def aggregate_snapshots(json_paths: list[Path]) -> dict[str, list[dict[str, Any]
         root_pkg = summary.get("root_package") or path.stem
 
         normalized = [normalize_node(root_pkg, n) for n in nodes]
+        mode = summary.get("graph_mode")
+        graph = defaultdict(list)
+        for edge in data.get("edges", []):
+            if isinstance(edge, dict) and isinstance(edge.get("source"), str) and isinstance(edge.get("target"), str):
+                graph[edge["source"]].append(edge["target"])
+        depths = {root_pkg: 0}
+        queue = deque([root_pkg])
+        while queue:
+            source = queue.popleft()
+            for target in graph[source]:
+                if target not in depths:
+                    depths[target] = depths[source] + 1
+                    queue.append(target)
+        for row in normalized:
+            identity = f'{row["system"]}/{row["package"]}@{row["version"]}'
+            if mode in ("deps_dev_graph", "sbom_dependency_graph") and identity in depths and depths[identity] == row["depth"]:
+                row["depth_evidence"] = "recorded_graph"
+            elif mode == "deps_dev_go_requirements":
+                row["depth_evidence"] = "go_requirements_hint"
+            else:
+                row["depth_evidence"] = "unverified"
 
         parsed_dates = [d for n in normalized if (d := parse_iso_date(n["scorecard_date"])) is not None]
         ref_date = (
@@ -128,7 +149,7 @@ def aggregate_snapshots(json_paths: list[Path]) -> dict[str, list[dict[str, Any]
         scan_span_days = (max(parsed_dates) - min(parsed_dates)).days if len(parsed_dates) >= 2 else ""
 
         # Monorepo fan-in & repo-deduplicated mean Scorecard across dependencies (depth >= 1)
-        deps_only = [n for n in normalized if n["depth"] >= 1]
+        deps_only = [n for n in normalized if n["depth"] != 0]
         repo_to_pkgs: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for dep in deps_only:
             if dep["repo"]:
@@ -171,19 +192,22 @@ def aggregate_snapshots(json_paths: list[Path]) -> dict[str, list[dict[str, Any]
 
         for row in normalized:
             package_rows.append({k: v for k, v in row.items() if k != "checks"})
-            depth_buckets[row["depth"]].append(row)
+            if row["depth"] is not None:
+                depth_buckets[row["depth"]].append(row)
 
-            if ref_date is not None:
+            if ref_date is not None and row["depth"] is not None:
                 node_date = parse_iso_date(row["scorecard_date"])
                 if node_date is not None:
                     depth_ages[row["depth"]].append(max(0, (ref_date - node_date).days))
 
-            for check_name, check_score in row["checks"]:
+            for check_name, check_score in row["checks"] if row["depth"] is not None else []:
                 check_buckets[(row["depth"], check_name)].append(check_score)
 
             if row["depth"] == 0:
                 continue
 
+            if row["depth"] is None:
+                continue
             key = (row["system"], row["package"])
             entry = dep_to_roots.setdefault(
                 key,
@@ -340,6 +364,7 @@ def main() -> None:
             "package",
             "version",
             "depth",
+            "depth_evidence",
             "repo",
             "scorecard_score",
             "scorecard_date",

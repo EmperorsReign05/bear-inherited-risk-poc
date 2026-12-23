@@ -171,14 +171,14 @@ def _fetch_go_requirements_graph(
             results.append(pkg)
             edges.append({"source": root_id, "target": _pkg_id(pkg), "requirement": d_ver})
 
-    if max_depth >= 2:
+    if max_depth >= 1:
         for dep in go_req.get("indirectDependencies", []):
             d_name = dep.get("name", "")
             d_ver = dep.get("requirement", "")
             if not d_name or not d_ver or (d_name, d_ver) in seen:
                 continue
             seen.add((d_name, d_ver))
-            pkg = {"system": "go", "name": d_name, "version": d_ver, "depth": 2, "relation": "INDIRECT"}
+            pkg = {"system": "go", "name": d_name, "version": d_ver, "depth": None, "relation": "INDIRECT", "depth_evidence": "go_requirements_hint"}
             results.append(pkg)
 
     return results, edges, "deps_dev_go_requirements"
@@ -202,6 +202,13 @@ def fetch_deps_dev_graph_with_edges(
 
     nodes = data.get("nodes", [])
     raw_edges = data.get("edges", [])
+    if not isinstance(nodes, list) or not nodes or not isinstance(raw_edges, list):
+        raise ValueError("Invalid deps.dev graph response")
+    root_key = nodes[0].get("versionKey", {})
+    if (str(root_key.get("system", "")).lower(), root_key.get("name"), root_key.get("version")) != (sys_norm, name, version):
+        raise ValueError("deps.dev graph root does not match requested package")
+    if any(not isinstance(edge, dict) or not isinstance(edge.get("fromNode"), int) or not isinstance(edge.get("toNode"), int) or not 0 <= edge["fromNode"] < len(nodes) or not 0 <= edge["toNode"] < len(nodes) for edge in raw_edges):
+        raise ValueError("Invalid deps.dev graph edge")
 
     adj: Dict[int, List[int]] = defaultdict(list)
     for edge in raw_edges:
@@ -232,6 +239,19 @@ def fetch_deps_dev_graph_with_edges(
         }
         idx_to_id[idx] = _pkg_id(pkg)
         results.append(pkg)
+
+    reachable = _bfs_depths(0, adj)
+    for idx, node in enumerate(nodes):
+        if idx in depths:
+            continue
+        vk = node.get("versionKey", {})
+        results.append({
+            "system": vk.get("system", system).lower(),
+            "name": vk.get("name", ""),
+            "version": vk.get("version", ""),
+            "depth": None,
+            "relation": "DEPTH_CAPPED" if idx in reachable else "UNLINKED",
+        })
 
     edges: List[Dict[str, Any]] = []
     for edge in raw_edges:
@@ -321,6 +341,7 @@ def parse_syft_sbom_with_edges(
 
         if raw_edges and root_ref is not None:
             depths = _bfs_depths(root_ref, adj, max_depth=max_depth)
+            reachable = _bfs_depths(root_ref, adj)
             packages: List[Dict[str, Any]] = []
             for ref in ordered_refs:
                 pkg = dict(ref_to_pkg[ref])
@@ -328,11 +349,11 @@ def parse_syft_sbom_with_edges(
                     pkg["depth"] = depths[ref]
                     pkg["relation"] = "SELF" if depths[ref] == 0 else ("DIRECT" if depths[ref] == 1 else "INDIRECT")
                     packages.append(pkg)
-                elif max_depth is None:
-                    pkg["depth"] = 1
-                    pkg["relation"] = "UNLINKED"
+                else:
+                    pkg["depth"] = None
+                    pkg["relation"] = "DEPTH_CAPPED" if ref in reachable else "UNLINKED"
                     packages.append(pkg)
-            packages.sort(key=lambda p: (p["depth"], p["name"]))
+            packages.sort(key=lambda p: (p["depth"] is None, p["depth"] or 0, p["name"]))
             edges = [
                 {"source": _pkg_id(ref_to_pkg[s]), "target": _pkg_id(ref_to_pkg[t]), "requirement": ""}
                 for s, t in raw_edges
@@ -340,6 +361,12 @@ def parse_syft_sbom_with_edges(
             ]
             return packages, edges, "sbom_dependency_graph"
 
+        if root_ref is None:
+            raise ValueError("CycloneDX inventory has no identifiable root component")
+        for ref in ordered_refs:
+            if ref != root_ref:
+                ref_to_pkg[ref]["depth"] = None
+                ref_to_pkg[ref]["relation"] = "UNLINKED"
         return [ref_to_pkg[r] for r in ordered_refs], [], "flat_inventory"
 
     if "packages" in doc:
@@ -363,7 +390,7 @@ def parse_syft_sbom_with_edges(
 
         adj = defaultdict(list)
         raw_edges = []
-        root_ref = ordered_refs[0] if ordered_refs else None
+        root_ref = None
         for rel in doc.get("relationships", []):
             rtype = rel.get("relationshipType", "")
             src = rel.get("spdxElementId", "")
@@ -376,6 +403,7 @@ def parse_syft_sbom_with_edges(
 
         if raw_edges and root_ref is not None:
             depths = _bfs_depths(root_ref, adj, max_depth=max_depth)
+            reachable = _bfs_depths(root_ref, adj)
             packages = []
             for ref in ordered_refs:
                 pkg = dict(ref_to_pkg[ref])
@@ -383,11 +411,11 @@ def parse_syft_sbom_with_edges(
                     pkg["depth"] = depths[ref]
                     pkg["relation"] = "SELF" if depths[ref] == 0 else ("DIRECT" if depths[ref] == 1 else "INDIRECT")
                     packages.append(pkg)
-                elif max_depth is None:
-                    pkg["depth"] = 1
-                    pkg["relation"] = "UNLINKED"
+                else:
+                    pkg["depth"] = None
+                    pkg["relation"] = "DEPTH_CAPPED" if ref in reachable else "UNLINKED"
                     packages.append(pkg)
-            packages.sort(key=lambda p: (p["depth"], p["name"]))
+            packages.sort(key=lambda p: (p["depth"] is None, p["depth"] or 0, p["name"]))
             edges = [
                 {"source": _pkg_id(ref_to_pkg[s]), "target": _pkg_id(ref_to_pkg[t]), "requirement": ""}
                 for s, t in raw_edges
@@ -395,7 +423,12 @@ def parse_syft_sbom_with_edges(
             ]
             return packages, edges, "sbom_dependency_graph"
 
-        return [ref_to_pkg[r] for r in ordered_refs], [], "flat_inventory"
+        if root_ref is None:
+            raise ValueError("SPDX inventory has no identifiable DESCRIBES root")
+        for ref in ordered_refs:
+            ref_to_pkg[ref]["depth"] = 0 if ref == root_ref else None
+            ref_to_pkg[ref]["relation"] = "SELF" if ref == root_ref else "UNLINKED"
+        return [ref_to_pkg[root_ref], *[ref_to_pkg[r] for r in ordered_refs if r != root_ref]], [], "flat_inventory"
 
     raise ValueError("Unsupported SBOM format: expected CycloneDX ('components') or SPDX ('packages').")
 
@@ -599,6 +632,7 @@ def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) ->
     root = enriched[0]
     deps = enriched[1:]
     evaluated_deps = [d for d in deps if d["scorecard"]["score"] is not None]
+    depth_evaluated_deps = [d for d in evaluated_deps if d.get("depth") is not None]
 
     worst_dep = min(evaluated_deps, key=lambda x: x["scorecard"]["score"], default=None)
     mean_dep_score = (
@@ -611,7 +645,7 @@ def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) ->
     incomplete_osv_in_risk = any(
         d.get("osv_status") != "evaluated" or d.get("osv_vulns") is None for d in deps
     )
-    for d in evaluated_deps:
+    for d in depth_evaluated_deps:
         w = decay ** d["depth"]
         base_risk = 10.0 - d["scorecard"]["score"]
         if d.get("osv_status") == "evaluated" and d["osv_vulns"] is not None:
@@ -625,8 +659,11 @@ def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) ->
 
     inherited_risk_index = round(weighted_risk_sum / weight_total, 2) if weight_total > 0 else None
     missing_scorecard = len(evaluated_deps) < len(deps)
+    missing_depth = any(d.get("depth") is None for d in deps)
     if inherited_risk_index is None:
         inherited_risk_status = "not_evaluated"
+    elif missing_depth:
+        inherited_risk_status = "partial_depth_coverage"
     elif missing_scorecard and incomplete_osv_in_risk:
         inherited_risk_status = "partial_scorecard_and_osv_coverage"
     elif missing_scorecard:
@@ -666,6 +703,7 @@ def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) ->
         "total_dependencies_analyzed": len(deps),
         "scorecard_evaluated_dependencies": len(evaluated_deps),
         "scorecard_missing_dependencies": len(deps) - len(evaluated_deps),
+        "depth_unknown_dependencies": sum(d.get("depth") is None for d in deps),
         "scorecard_coverage_pct": coverage_pct,
         "missing_data_breakdown": {
             "no_repo_mapping": sum(1 for d in deps if d["scorecard"]["status"] == "no_repo_mapping"),
@@ -717,6 +755,7 @@ def main() -> None:
     else:
         parser.error("Provide either (--system, --package, --version) or --sbom <path>.")
 
+    original_package_count = len(packages)
     if args.limit > 0:
         packages = packages[: args.limit]
         retained_ids = {_pkg_id(p) for p in packages}
@@ -746,6 +785,12 @@ def main() -> None:
     summary = compute_inheritance_metrics(enriched, decay=args.decay)
     summary["graph_mode"] = graph_mode
     summary["edges_recorded"] = len(edges)
+    summary["inventory_exclusions"] = {
+        "unknown_depth_retained": sum(p.get("depth") is None for p in packages),
+        "package_limit_excluded": max(0, original_package_count - len(packages)),
+        "depth_capped_retained": sum(p.get("relation") == "DEPTH_CAPPED" for p in packages),
+        "disconnected_retained": sum(p.get("relation") == "UNLINKED" for p in packages),
+    }
     report = {"summary": summary, "nodes": enriched, "edges": edges}
 
     print(json.dumps(summary, indent=2))

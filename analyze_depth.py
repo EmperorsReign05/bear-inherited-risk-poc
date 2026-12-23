@@ -23,8 +23,8 @@ def read_packages(path: Path) -> dict[str, list[Observation]]:
     with path.open(encoding="utf-8", newline="") as source:
         for row in csv.DictReader(source):
             observations = roots[row["root_package"]]
-            depth = int(row["depth"])
-            if depth <= 0:
+            depth = int(row["depth"]) if row["depth"] else None
+            if depth is None or depth <= 0 or row.get("depth_evidence") != "recorded_graph":
                 continue
             repo = row["repo"].strip().rstrip("/").casefold()
             identity = ("repo", repo) if repo else (
@@ -102,17 +102,15 @@ def comparisons(roots: dict[str, list[Observation]], as_of: date):
 def direct_scan_table(packages: Path, as_of: date) -> str:
     roots = read_packages(packages)
     with packages.open(encoding="utf-8", newline="") as source:
+        package_rows = list(csv.DictReader(source))
         root_scores = {
             row["root_package"]: float(row["scorecard_score"])
-            for row in csv.DictReader(source)
-            if int(row["depth"]) == 0 and row["scorecard_score"]
+            for row in package_rows
+            if row["depth"] == "0" and row["scorecard_score"]
             and row["scorecard_status"] == "evaluated"
         }
-    cohort = {
-        name: deduplicate(observations, as_of)
-        for name, observations in roots.items()
-        if observations and root_scores.get(name, -1) >= 7
-    }
+    eligible = {row["root_package"] for row in package_rows if row["depth"] != "0"}
+    cohort = {name: deduplicate(roots.get(name, []), as_of) for name in eligible if root_scores.get(name, -1) >= 7}
     lines = [
         "| Score freshness | Scope | Roots flagged | New roots flagged | Distinct low-scoring repos | Additional distinct repos |",
         "| --- | --- | ---: | ---: | ---: | ---: |",
@@ -133,7 +131,7 @@ def direct_scan_table(packages: Path, as_of: date) -> str:
                 if obs.depth == 1:
                     flagged["direct"].add(name)
                     repos["direct"].add(obs.identity)
-        for scope, title in (("direct", "Direct only"), ("all", "All recorded depths")):
+        for scope, title in (("direct", "Direct only"), ("all", "All verified depths")):
             new_roots = len(flagged["all"] - flagged["direct"]) if scope == "all" else 0
             new_repos = len(repos["all"] - repos["direct"]) if scope == "all" else 0
             lines.append(f"| {label} | {title} | {len(flagged[scope])} / {len(cohort)} | {new_roots} | {len(repos[scope])} | {new_repos} |")

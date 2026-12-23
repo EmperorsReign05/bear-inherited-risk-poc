@@ -12,6 +12,21 @@ import bear_poc
 
 
 class TestBearPoc(unittest.TestCase):
+    def test_sbom_disconnected_and_depth_capped_nodes_are_retained_as_unknown(self) -> None:
+        sbom = {"metadata": {"component": {"bom-ref": "root", "name": "root", "version": "1"}},
+                "components": [{"bom-ref": x, "name": x, "version": "1"} for x in ("a", "b", "c")],
+                "dependencies": [{"ref": "root", "dependsOn": ["a"]}, {"ref": "a", "dependsOn": ["b"]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sbom.json"
+            path.write_text(json.dumps(sbom), encoding="utf-8")
+            nodes, _, _ = bear_poc.parse_syft_sbom_with_edges(str(path), max_depth=1)
+            by_name = {n["name"]: n for n in nodes}
+            self.assertEqual((by_name["b"]["depth"], by_name["b"]["relation"]), (None, "DEPTH_CAPPED"))
+            self.assertEqual((by_name["c"]["depth"], by_name["c"]["relation"]), (None, "UNLINKED"))
+            path.write_text(json.dumps({"components": [{"name": "a"}]}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "no identifiable root"):
+                bear_poc.parse_syft_sbom_with_edges(str(path))
+
     def test_scorecard_rejects_malformed_scores_and_preserves_version(self) -> None:
         for score in (None, True, -1, 11, float("nan"), "5"):
             with self.subTest(score=score), mock.patch.object(bear_poc, "http_json", return_value=(200, {"score": score})):
@@ -217,7 +232,7 @@ class TestBearPoc(unittest.TestCase):
         self.assertEqual([(n["name"], n["depth"]) for n in nodes], [
             ("github.com/spf13/cobra", 0),
             ("github.com/spf13/pflag", 1),
-            ("gopkg.in/yaml.v3", 2),
+            ("gopkg.in/yaml.v3", None),
         ])
         self.assertEqual(len(edges), 1)
 

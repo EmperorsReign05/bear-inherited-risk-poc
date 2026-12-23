@@ -8,9 +8,9 @@ It resolves live transitive dependency trees via `deps.dev` (or ingests local Sy
 
 ## Do transitive dependencies score lower within the same tree?
 
-In the saved December 2026 pilot, **transitive dependencies scored lower in 5 of 7 comparable trees**. The median within-tree difference was **−0.65 Scorecard points** after deduplicating repositories and using scans at most 90 days old. Each comparison pairs direct and transitive dependencies from the same root. **Express and FastAPI** were the only trees where the difference stayed negative across every possible assignment of missing or stale scores within the recorded inventory.
+In the saved December 2026 pilot, **transitive dependencies scored lower in 3 of 5 trees with comparable depths supported by saved edges**. The median within-tree difference was **−0.53 Scorecard points** after repository deduplication and a 90-day scan cutoff. FastAPI was the only tree where the difference stayed negative for every assignment of missing or stale scores among the retained, graph-supported observations.
 
-The Gin snapshot uses the Go requirements fallback, which groups all indirect dependencies at depth 2 without reconstructing their hop counts. **Excluding Gin, 4 of 6 comparable trees scored lower**, with a median difference of **−0.59 points** under the same 90-day cutoff.
+The earlier 5-of-7 result included Express, whose snapshot lacks saved edges, and Gin, whose Go requirements fallback assigns indirect entries a depth hint. Both are excluded from the graph-supported comparison. The older result is reproducible from commit `34ab471` and describes recorded depth labels.
 
 Run the offline analysis from the repository root:
 
@@ -18,11 +18,11 @@ Run the offline analysis from the repository root:
 python analyze_depth.py --as-of 2026-12-15
 ```
 
-The command regenerates the [per-root CSV](dataset/within_root_depth.csv). The Gin sensitivity result uses the six remaining paired rows for `fresh_90d`.
+The command regenerates the [per-root CSV](dataset/within_root_depth.csv) using rows whose saved edges support their recorded depth. Excluded rows can still contain useful score observations, but their path depth is unverified.
 
 ### Audit of Express and Flask
 
-I traced one direct and one transitive dependency in each saved snapshot. The cutoff includes scans dated September 16 through December 15, 2026. The scored and total counts in the summary table are repository counts after deduplication within each root.
+I traced one direct and one transitive dependency in each saved snapshot using the historical recorded depth labels. The Express snapshot lacks edges, so its depths cannot be independently verified from the saved evidence. The linked per-root figures in this audit are pinned to the earlier analysis. The cutoff includes scans dated September 16 through December 15, 2026. The scored and total counts in the summary table are repository counts after deduplication within each root.
 
 | Root | Direct dependency | Transitive dependency |
 | --- | --- | --- |
@@ -75,18 +75,18 @@ Express, Axios, and Koa account for the three observed low-score cases at the pr
 
 #### What a direct-dependency scan would miss
 
-I compared direct dependencies with all recorded depths for the same five roots and exploratory thresholds above. The cohort uses the saved root scores in both scenarios. Within each root, each repository is assigned to its nearest recorded depth, using the newest usable score at that depth. Distinct repository counts are also deduplicated across the cohort. Unknown or excluded scores do not flag a root.
+I compared direct dependencies with graph-supported depths for the same five roots and exploratory thresholds above. Express and Requests have no saved edges, so they contribute no graph-supported dependency observations and their unflagged status is unknown. The cohort uses the saved root scores in both scenarios. Within each root, each repository is assigned to its nearest recorded depth, using the newest usable score at that depth. Distinct repository counts are also deduplicated across the cohort. Unknown or excluded scores do not flag a root.
 
 <!-- direct-scan-table:start -->
 | Score freshness | Scope | Roots flagged | New roots flagged | Distinct low-scoring repos | Additional distinct repos |
 | --- | --- | ---: | ---: | ---: | ---: |
-| No cutoff | Direct only | 3 / 5 | 0 | 18 | 0 |
-| No cutoff | All recorded depths | 3 / 5 | 0 | 35 | 17 |
-| ≤90 days | Direct only | 3 / 5 | 0 | 17 | 0 |
-| ≤90 days | All recorded depths | 3 / 5 | 0 | 34 | 17 |
+| No cutoff | Direct only | 2 / 5 | 0 | 11 | 0 |
+| No cutoff | All verified depths | 2 / 5 | 0 | 29 | 18 |
+| ≤90 days | Direct only | 2 / 5 | 0 | 10 | 0 |
+| ≤90 days | All verified depths | 2 / 5 | 0 | 28 | 18 |
 <!-- direct-scan-table:end -->
 
-Going deeper found 17 additional distinct low-scoring repositories in each scenario, while the same three roots were flagged by the direct scan. The additional columns compare all depths with direct only within each freshness scenario. The 90-day cutoff applies to dependency scans using December 15, 2026 as the reference date. These results cover the saved, capped inventories. The three dependency rows with positive legacy OSV counts in this cohort are all direct and have unverified lookup status.
+Going deeper found 18 additional distinct low-scoring repositories in each scenario among graph-supported rows, while the same two roots were flagged by the direct scan. The additional columns compare all depths with direct only within each freshness scenario. The 90-day cutoff applies to dependency scans using December 15, 2026 as the reference date. These results cover the saved, capped inventories. The three dependency rows with positive legacy OSV counts in this cohort are all direct and have unverified lookup status.
 
 Regenerate this table with `python analyze_depth.py --as-of 2026-12-15 --update-direct-scan`. CI checks the table against the saved package data.
 
@@ -196,15 +196,15 @@ python3 generate_chart.py --dataset-dir dataset --out docs/depth_trends.svg
 
 | Comparison | Paired roots | Lower / higher at depth ≥2 | Median difference | Negative under all missing-score assignments |
 | --- | ---: | ---: | ---: | ---: |
-| Package rows, no freshness cutoff | 7 | 5 / 2 | −0.87 | 2 |
-| One observation per repo per root | 7 | 5 / 2 | −0.90 | 2 |
-| Deduplicated, ≤30 days old | 7 | 5 / 2 | −0.74 | 2 |
-| Deduplicated, ≤90 days old | 7 | 5 / 2 | −0.65 | 2 |
-| Deduplicated, ≤180 days old | 7 | 5 / 2 | −0.74 | 2 |
+| Package rows, no freshness cutoff | 5 | 3 / 2 | −0.32 | 1 |
+| One observation per repo per root | 5 | 3 / 2 | −0.32 | 1 |
+| Deduplicated, ≤30 days old | 5 | 3 / 2 | −0.68 | 1 |
+| Deduplicated, ≤90 days old | 5 | 3 / 2 | −0.53 | 1 |
+| Deduplicated, ≤180 days old | 5 | 3 / 2 | −0.32 | 1 |
 
 For each root, subtract the mean Scorecard score at depth 1 from the mean at depths ≥2. The median gives each paired root equal weight. Each repository counts once, at its nearest recorded depth, using the newest usable score at that depth. Packages without a repository mapping contribute one unknown observation per package version. The freshness cutoffs use **2026-12-15**, the collection date of the 11 timestamped snapshots. The observed averages use available scores. The missing-data bounds give the smallest and largest possible difference when each unknown or excluded score varies from 0 to 10 among the recorded dependencies.
 
-Flask and HTTPX had higher observed means for transitive dependencies. Six roots lacked scored dependencies in one or both groups. The results describe these selected snapshots, which can share repositories and were collected with package and depth caps. See the coverage counts and bounds in [the per-root CSV](dataset/within_root_depth.csv).
+Flask and HTTPX had higher observed means for transitive dependencies. Eight roots lacked a scored, graph-supported observation in one or both groups. The results describe these selected snapshots, which can share repositories and were collected with package and depth caps. See the coverage counts and bounds in [the per-root CSV](dataset/within_root_depth.csv).
 
 ### Pooled results by recorded depth (`dataset/depth_summary.csv`)
 
@@ -265,7 +265,7 @@ python3 -m unittest discover -v
 
 ![Offline unit test output](docs/unittest_output.png)
 
-The **24 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
+The **26 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
 
 ### 2. Run Live Analysis
 
@@ -322,8 +322,8 @@ python3 bear_poc.py --sbom sbom.json --out local_sbom_bear.json
 ## Current Scope & Known Limitations
 
 * **Package cap:** Live runs default to `--limit 35` nodes to keep uncached traffic polite to public APIs.
-* **SBOM graph coverage:** CycloneDX and SPDX JSON inputs with usable dependency relationships support shortest-path depth reconstruction. Flat inventories assign packages to depth 1 and have an empty edge list.
-* **Exported graph coverage:** Current JSON reports include an `edges` array for relationships between retained nodes. The older Express and Requests snapshots record node depths only. The Go requirements fallback records direct edges and groups indirect entries at depth 2.
+* **SBOM graph coverage:** CycloneDX and SPDX JSON inputs with usable dependency relationships support shortest-path depth reconstruction. Flat inventories with an identifiable root retain other packages with unknown depth and an empty edge list. Rootless inputs fail with an explanatory error. Nodes outside the depth cap and disconnected nodes are retained with unknown depth.
+* **Exported graph coverage:** Current JSON reports include an `edges` array for relationships between retained nodes. The older Express and Requests snapshots record node depths only. The Go requirements fallback records direct requirements and retains indirect entries with unknown depth.
 * **Version-level OSV only:** OSV matches reflect version-level advisory counts and do not validate function-level reachability.
 * **API access and caching:** The CLI queries `deps.dev`, OpenSSF Scorecard, and OSV.dev directly, without a GUAC collector. Use `--cache-dir` to reuse successful responses and HTTP 404 results across runs.
 * **Package-level scan output:** Packages sharing a repository remain separate in the live report. The within-tree analysis can deduplicate them. Dependency nodes are not partitioned by runtime and development scope.

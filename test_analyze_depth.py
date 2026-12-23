@@ -21,7 +21,7 @@ class DepthAnalysisTests(unittest.TestCase):
     def test_direct_scan_counts_distinct_repos_and_excludes_unknown_and_stale(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "packages.csv"
-            fields = ["root_package", "depth", "repo", "system", "package", "version",
+            fields = ["root_package", "depth", "depth_evidence", "repo", "system", "package", "version",
                       "scorecard_score", "scorecard_status", "scorecard_date"]
             with path.open("w", newline="", encoding="utf-8") as output:
                 writer = csv.DictWriter(output, fieldnames=fields)
@@ -32,13 +32,13 @@ class DepthAnalysisTests(unittest.TestCase):
                     ("a", 2, "shared", 2, FRESH), ("b", 2, "shared", 2, FRESH),
                     ("b", 1, "stale", 1, STALE), ("b", 1, "unknown", "", FRESH),
                 ]:
-                    writer.writerow(dict(root_package=root, depth=depth, repo=repo,
+                    writer.writerow(dict(root_package=root, depth=depth, depth_evidence="recorded_graph", repo=repo,
                                          system="npm", package=repo, version="1",
                                          scorecard_score=score, scorecard_status="evaluated",
                                          scorecard_date=scanned.isoformat()))
             table = direct_scan_table(path, AS_OF)
-            self.assertIn("| No cutoff | All recorded depths | 2 / 2 | 0 | 3 | 1 |", table)
-            self.assertIn("| ≤90 days | All recorded depths | 2 / 2 | 1 | 2 | 1 |", table)
+            self.assertIn("| No cutoff | All verified depths | 2 / 2 | 0 | 3 | 1 |", table)
+            self.assertIn("| ≤90 days | All verified depths | 2 / 2 | 1 | 2 | 1 |", table)
 
     def test_deduplication_uses_nearest_depth_and_newest_evidence(self):
         old = obs("x", 1, 3, STALE)

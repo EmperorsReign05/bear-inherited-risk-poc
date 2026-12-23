@@ -286,7 +286,7 @@ python3 -m unittest discover -v
 
 ![Offline unit test output](docs/unittest_output.png)
 
-The **31 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
+The **32 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
 
 ### 2. Run Live Analysis
 

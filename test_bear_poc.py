@@ -14,6 +14,22 @@ import bear_poc
 
 
 class TestBearPoc(unittest.TestCase):
+    def test_cli_go_requirements_cannot_report_complete_depth(self) -> None:
+        root = {"system": "go", "name": "root", "version": "v1", "depth": 0, "relation": "SELF"}
+        dep = {"system": "go", "name": "dep", "version": "v1", "depth": 1, "relation": "DIRECT"}
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "result.json"
+            with mock.patch("sys.argv", ["bear_poc.py", "--system", "go", "--package", "root", "--version", "v1", "--out", str(output)]), \
+                 mock.patch.object(bear_poc, "fetch_deps_dev_graph_with_edges", return_value=([root, dep], [], "deps_dev_go_requirements")), \
+                 mock.patch.object(bear_poc, "fetch_osv_results", return_value=[{"status": "evaluated", "count": 0}] * 2), \
+                 mock.patch.object(bear_poc, "resolve_repo_for_package", return_value="github.com/a/b"), \
+                 mock.patch.object(bear_poc, "fetch_scorecard", return_value={"status": "evaluated", "score": 7}), \
+                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                bear_poc.main()
+            summary = json.loads(output.read_text(encoding="utf-8"))["summary"]
+        self.assertEqual(summary["depth_coverage_status"], "partial")
+        self.assertEqual(summary["inherited_risk_status"], "partial_depth_coverage")
+
     def test_cli_reconstructs_saved_flask_graph_offline(self) -> None:
         saved = json.loads((Path(__file__).parent / "samples" / "flask_bear.json").read_text(encoding="utf-8"))
         nodes = saved["nodes"]

@@ -817,6 +817,10 @@ def main() -> None:
         "depth_capped_retained": sum(p.get("relation") == "DEPTH_CAPPED" for p in packages),
         "disconnected_retained": sum(p.get("relation") == "UNLINKED" for p in packages),
     }
+    if graph_mode in ("deps_dev_go_requirements", "flat_inventory"):
+        summary["depth_coverage_status"] = "partial"
+        if summary["inherited_risk_status"] == "complete":
+            summary["inherited_risk_status"] = "partial_depth_coverage"
     if original_package_count > len(packages):
         summary["depth_coverage_status"] = "partial"
         if summary["inherited_risk_status"] == "complete":

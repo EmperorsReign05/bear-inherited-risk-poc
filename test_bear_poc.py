@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 
 import json
+import contextlib
+import io
 import ssl
 import tempfile
 import unittest
@@ -12,6 +14,63 @@ import bear_poc
 
 
 class TestBearPoc(unittest.TestCase):
+    def test_cli_reconstructs_saved_flask_graph_offline(self) -> None:
+        saved = json.loads((Path(__file__).parent / "samples" / "flask_bear.json").read_text(encoding="utf-8"))
+        nodes = saved["nodes"]
+        identifiers = [bear_poc._pkg_id(n) for n in nodes]
+        graph = {"nodes": [{"versionKey": {"system": n["system"], "name": n["name"], "version": n["version"]}} for n in nodes],
+                 "edges": [{"fromNode": identifiers.index(e["source"]), "toNode": identifiers.index(e["target"])} for e in saved["edges"]]}
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "result.json"
+            with mock.patch("sys.argv", ["bear_poc.py", "--system", "pypi", "--package", "flask", "--version", "3.1.0", "--out", str(output)]), \
+                 mock.patch.object(bear_poc, "http_json", return_value=(200, graph)), \
+                 mock.patch.object(bear_poc, "fetch_osv_results", side_effect=lambda packages, **kwargs: [{"status": "unknown", "count": None} for _ in packages]), \
+                 mock.patch.object(bear_poc, "resolve_repo_for_package", return_value=None), \
+                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                bear_poc.main()
+            report = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual({(n["name"], n["version"], n["depth"]) for n in report["nodes"]},
+                         {(n["name"], n["version"], n["depth"]) for n in nodes})
+        self.assertEqual(len(report["edges"]), len(saved["edges"]))
+
+    def test_cli_sbom_inventory_keeps_exact_names_and_versions(self) -> None:
+        fixture = {"metadata": {"component": {"bom-ref": "root", "name": "app", "version": "1"}},
+                   "components": [{"bom-ref": "a", "name": "requests", "version": "2.32.3", "purl": "pkg:pypi/requests@2.32.3"},
+                                  {"bom-ref": "b", "name": "@scope/pkg", "version": "1.2.3", "purl": "pkg:npm/%40scope/pkg@1.2.3"}],
+                   "dependencies": [{"ref": "root", "dependsOn": ["a"]}, {"ref": "a", "dependsOn": ["b"]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            source, output = Path(tmp) / "sbom.json", Path(tmp) / "result.json"
+            source.write_text(json.dumps(fixture), encoding="utf-8")
+            with mock.patch("sys.argv", ["bear_poc.py", "--sbom", str(source), "--out", str(output)]), \
+                 mock.patch.object(bear_poc, "fetch_osv_results", side_effect=lambda packages, **kwargs: [{"status": "unknown", "count": None} for _ in packages]), \
+                 mock.patch.object(bear_poc, "resolve_repo_for_package", return_value=None), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                bear_poc.main()
+            report = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual({(n["name"], n["version"]) for n in report["nodes"]}, {("app", "1"), ("requests", "2.32.3"), ("@scope/pkg", "1.2.3")})
+        self.assertEqual(len(report["edges"]), 2)
+
+    def test_bundled_npm_lookup_preserves_graph_identity(self) -> None:
+        packages = [
+            {"system": "npm", "name": "npm>12.2.3>tar", "version": "7.5.22"},
+            {"system": "npm", "name": "tap>16.3.10>@babel/core", "version": "7.23.6"},
+            {"system": "npm", "name": "request>2.11.4>form-data>combined-stream>delayed-stream", "version": "1.0.0"},
+            {"system": "npm", "name": "ordinary", "version": "1.0.0"},
+            {"system": "npm", "name": "invalid>", "version": "1.0.0"},
+        ]
+        with mock.patch.object(bear_poc, "http_json", return_value=(200, {"results": [{}, {}, {}, {}]})) as query:
+            results = bear_poc.fetch_osv_results(packages)
+        queries = query.call_args.kwargs["payload"]["queries"]
+        self.assertEqual([q["package"]["name"] for q in queries], ["tar", "@babel/core", "delayed-stream", "ordinary"])
+        self.assertEqual(results[-1]["status"], "not_queried")
+        self.assertEqual(packages[0]["name"], "npm>12.2.3>tar")
+        with mock.patch.object(bear_poc, "http_json", return_value=(200, {"relatedProjects": [{"relationType": "SOURCE_REPO", "projectKey": {"id": "github.com/example/tar"}}]})) as query:
+            self.assertEqual(bear_poc.resolve_repo_for_package(packages[0]), "github.com/example/tar")
+            self.assertIn("/packages/tar/versions/7.5.22", query.call_args.args[0])
+        with mock.patch.object(bear_poc, "http_json") as query:
+            self.assertIsNone(bear_poc.resolve_repo_for_package(packages[-1]))
+            query.assert_not_called()
+
     def test_sbom_disconnected_and_depth_capped_nodes_are_retained_as_unknown(self) -> None:
         sbom = {"metadata": {"component": {"bom-ref": "root", "name": "root", "version": "1"}},
                 "components": [{"bom-ref": x, "name": x, "version": "1"} for x in ("a", "b", "c")],
@@ -148,11 +207,15 @@ class TestBearPoc(unittest.TestCase):
         self.assertEqual(summary["inherited_risk_status"], "partial_osv_coverage")
 
     def test_missing_scorecard_never_reports_complete_risk(self) -> None:
-        report = json.loads((Path(__file__).parent / "samples" / "axios_bear.json").read_text(encoding="utf-8"))
-        summary = bear_poc.compute_inheritance_metrics(report["nodes"], decay=0.7)
-        self.assertEqual(summary["scorecard_evaluated_dependencies"], 12)
-        self.assertEqual(summary["scorecard_missing_dependencies"], 2)
-        self.assertEqual(summary["inherited_risk_status"], "partial_scorecard_coverage")
+        for name, scored, missing in (("axios", 12, 2), ("koa", 43, 8), ("gin", 20, 9)):
+            with self.subTest(name=name):
+                report = json.loads((Path(__file__).parent / "samples" / f"{name}_bear.json").read_text(encoding="utf-8"))
+                summary = bear_poc.compute_inheritance_metrics(report["nodes"], decay=0.7)
+                self.assertEqual(summary["scorecard_evaluated_dependencies"], scored)
+                self.assertEqual(summary["scorecard_missing_dependencies"], missing)
+                self.assertEqual(summary["scorecard_coverage_status"], "partial")
+                self.assertEqual(summary["dependency_osv_coverage_status"], "complete")
+                self.assertEqual(summary["inherited_risk_status"], "partial_scorecard_coverage")
 
     def test_cyclonedx_sbom_reconstructs_bfs_depths_and_edges(self) -> None:
         sbom = {

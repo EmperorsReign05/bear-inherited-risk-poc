@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import ssl
 import sys
 import time
@@ -439,6 +440,19 @@ def parse_syft_sbom(path: str) -> List[Dict[str, Any]]:
     return packages
 
 
+def lookup_package_name(system: str, name: str) -> Optional[str]:
+    """Use the terminal npm package name for bundled deps.dev identifiers."""
+    if system.lower() != "npm" or ">" not in name:
+        return name
+    parts = name.split(">")
+    if any(not part for part in parts):
+        return None
+    terminal = parts[-1]
+    if not re.fullmatch(r"(?:@[a-zA-Z0-9._~-]+/)?[a-zA-Z0-9._~-]+", terminal):
+        return None
+    return terminal
+
+
 def resolve_repo_for_package(pkg: Dict[str, Any]) -> Optional[str]:
     """Query deps.dev version metadata to locate the canonical GitHub repository."""
     if pkg["system"] == "sbom":
@@ -453,8 +467,11 @@ def resolve_repo_for_package(pkg: Dict[str, Any]) -> Optional[str]:
             else:
                 return None
 
+    lookup_name = lookup_package_name(pkg["system"], pkg["name"])
+    if not lookup_name:
+        return None
     sys_enc = urllib.parse.quote(pkg["system"], safe="")
-    name_enc = urllib.parse.quote(pkg["name"], safe="")
+    name_enc = urllib.parse.quote(lookup_name, safe="")
     ver_enc = urllib.parse.quote(pkg["version"], safe="")
     url = f"{DEPS_DEV_API}/systems/{sys_enc}/packages/{name_enc}/versions/{ver_enc}"
     status, data = http_json(url)
@@ -582,9 +599,13 @@ def fetch_osv_results(packages: List[Dict[str, Any]], include_details: bool = Fa
         if p.get("purl"):
             query_items.append((idx, {"package": {"purl": p["purl"]}}))
         elif p.get("system") in eco_map and p.get("name") and p.get("version"):
+            lookup_name = lookup_package_name(p["system"], p["name"])
+            if not lookup_name:
+                out[idx] = {"status": "not_queried", "count": None, "reason": "invalid_package_name"}
+                continue
             query_items.append((
                 idx,
-                {"version": p["version"], "package": {"name": p["name"], "ecosystem": eco_map[p["system"]]}},
+                {"version": p["version"], "package": {"name": lookup_name, "ecosystem": eco_map[p["system"]]}},
             ))
 
     if not query_items:
@@ -704,6 +725,11 @@ def compute_inheritance_metrics(enriched: List[Dict[str, Any]], decay: float) ->
         "scorecard_evaluated_dependencies": len(evaluated_deps),
         "scorecard_missing_dependencies": len(deps) - len(evaluated_deps),
         "depth_unknown_dependencies": sum(d.get("depth") is None for d in deps),
+        "scorecard_coverage_status": "partial" if missing_scorecard else "complete",
+        "dependency_osv_coverage_status": "partial" if incomplete_osv_in_risk else "complete",
+        "depth_coverage_status": "partial" if missing_depth else "complete",
+        "root_osv_vulnerabilities": root.get("osv_vulns") if root.get("osv_status") == "evaluated" else None,
+        "dependency_osv_vulnerabilities": sum(d["osv_vulns"] for d in deps if d.get("osv_status") == "evaluated" and d.get("osv_vulns") is not None) if any(d.get("osv_status") == "evaluated" and d.get("osv_vulns") is not None for d in deps) else None,
         "scorecard_coverage_pct": coverage_pct,
         "missing_data_breakdown": {
             "no_repo_mapping": sum(1 for d in deps if d["scorecard"]["status"] == "no_repo_mapping"),
@@ -791,6 +817,10 @@ def main() -> None:
         "depth_capped_retained": sum(p.get("relation") == "DEPTH_CAPPED" for p in packages),
         "disconnected_retained": sum(p.get("relation") == "UNLINKED" for p in packages),
     }
+    if original_package_count > len(packages):
+        summary["depth_coverage_status"] = "partial"
+        if summary["inherited_risk_status"] == "complete":
+            summary["inherited_risk_status"] = "partial_inventory_coverage"
     report = {"summary": summary, "nodes": enriched, "edges": edges}
 
     print(json.dumps(summary, indent=2))

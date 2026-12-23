@@ -286,7 +286,7 @@ python3 -m unittest discover -v
 
 ![Offline unit test output](docs/unittest_output.png)
 
-The **27 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
+The **30 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
 
 ### 2. Run Live Analysis
 
@@ -340,6 +340,12 @@ python3 bear_poc.py --sbom sbom.json --out local_sbom_bear.json
 * `docs/` — Verified CLI summary and offline test screenshots.
 
 ---
+
+### Independent validation status
+
+On December 23, 2026, I checked the local environment for Syft and a pinned lockfile for the saved snapshots. Neither was available. npm 11.5.1 was present, but its local cache did not contain `express@4.21.1`. The offline suite exercises exact npm and PyPI names and versions through a small CycloneDX fixture and tests repository lookup and caching with mocked responses. It does not independently verify the saved inventory or release-to-repository provenance. A real lockfile or installed environment and an independent Syft/GUAC comparison remain open work, as discussed in [BEAR issue #128](https://github.com/ossf/wg-bear/issues/128).
+
+Following the bundled npm identity discussion in [BEAR issue #118](https://github.com/ossf/wg-bear/issues/118), lookup requests use the final package name in a bundled identifier while the graph keeps its original name. The saved pilot was not recollected, and its historical OSV results and repository mappings have not been independently revalidated.
 
 ## Current Scope & Known Limitations
 

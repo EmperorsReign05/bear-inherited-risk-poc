@@ -46,7 +46,7 @@ I traced one direct and one transitive dependency in each saved snapshot. The cu
 
 ## What the BEAR pilot shows
 
-The BEAR program asks whether projects with strong Scorecard scores inherit risk from dependencies. This proof of concept uses **13 selected package-version snapshots** across npm, PyPI, and Go. It uses deps.dev or a Syft SBOM for dependency discovery and links the results to Scorecard and public OSV records. The saved dataset covers the deps.dev path. The two older snapshots lack explicit OSV status fields. Their numeric counts are treated as evaluated by the exporter, so the recorded zeros cannot independently verify successful lookups. GUAC integration and a larger mentor-agreed sample are open work for the program.
+The BEAR program asks whether projects with strong Scorecard scores inherit risk from dependencies. This proof of concept uses **13 selected package-version snapshots** across npm, PyPI, and Go. It uses deps.dev or a Syft SBOM for dependency discovery and links the results to Scorecard and public OSV records. The saved dataset covers the deps.dev path. The two older snapshots lack explicit OSV status fields. The exporter retains their numeric counts and marks them `legacy_unverified`, so their status and recorded zeros cannot independently verify successful lookups. GUAC integration and a larger mentor-agreed sample are open work for the program.
 
 ### 1. Common security gaps
 
@@ -63,15 +63,15 @@ A zero is the recorded check result. These are the highest zero counts, and the 
 
 ### 2. Hidden dependency risk
 
-Use **root Scorecard ≥7** and **dependency Scorecard ≤4** as exploratory cutoffs. Count each root once and require at least one recorded dependency. Five roots qualify. Three had at least one dependency scoring ≤4, and one of those three also had dependencies with public OSV matches. Scorecard covered **96 of 109** dependency rows in this group. All 109 rows have recorded OSV counts.
+Use **root Scorecard ≥7** and **dependency Scorecard ≤4** as exploratory cutoffs. Count each root once and require at least one recorded dependency. Five roots qualify. Three had at least one dependency scoring ≤4. Express has three dependency rows with positive legacy OSV counts whose lookup status is unverified. Scorecard covered **96 of 109** dependency rows in this group. All 109 rows have recorded OSV counts.
 
 | Root Scorecard cutoff | Dependency Scorecard cutoff | Eligible roots | With a low-scoring dependency | With an OSV-matched dependency | With either |
 | --- | --- | ---: | ---: | ---: | ---: |
-| ≥7 | ≤4 | 5 | 3 | 1 | 3 |
-| ≥7 | ≤5 | 5 | 3 | 1 | 3 |
-| ≥8 | ≤4 | 1 | 1 | 1 | 1 |
+| ≥7 | ≤4 | 5 | 3 | 0 | 3 |
+| ≥7 | ≤5 | 5 | 3 | 0 | 3 |
+| ≥8 | ≤4 | 1 | 1 | 0 | 1 |
 
-Express, Axios, and Koa account for the three observed low-score cases at the primary cutoffs. Express accounts for the OSV case, with matching records on three dependency rows. Raising the root cutoff to 8 leaves only Express. Results are counts within the pilot. Dependencies with missing scores or outside the recorded inventory could change these counts. OSV matches identify affected package versions.
+Express, Axios, and Koa account for the three observed low-score cases at the primary cutoffs. Express has positive unverified legacy OSV counts on three dependency rows. The table counts only explicitly evaluated OSV results. Raising the root cutoff to 8 leaves only Express. Results are counts within the pilot. Dependencies with missing scores or outside the recorded inventory could change these counts. OSV matches identify affected package versions.
 
 #### What a direct-dependency scan would miss
 
@@ -86,7 +86,7 @@ I compared direct dependencies with all recorded depths for the same five roots 
 | ≤90 days | All recorded depths | 3 / 5 | 0 | 34 | 17 |
 <!-- direct-scan-table:end -->
 
-Going deeper found 17 additional distinct low-scoring repositories in each scenario, while the same three roots were flagged by the direct scan. The additional columns compare all depths with direct only within each freshness scenario. The 90-day cutoff applies to dependency scans using December 15, 2026 as the reference date. These results cover the saved, capped inventories. The three dependency rows with recorded OSV matches in this cohort are all direct.
+Going deeper found 17 additional distinct low-scoring repositories in each scenario, while the same three roots were flagged by the direct scan. The additional columns compare all depths with direct only within each freshness scenario. The 90-day cutoff applies to dependency scans using December 15, 2026 as the reference date. These results cover the saved, capped inventories. The three dependency rows with positive legacy OSV counts in this cohort are all direct and have unverified lookup status.
 
 Regenerate this table with `python analyze_depth.py --as-of 2026-12-15 --update-direct-scan`. CI checks the table against the saved package data.
 
@@ -111,14 +111,14 @@ Two baseline runs (`express_bear.json` and `requests_bear.json`) illustrate why 
 | **No Scorecard Result (404)** | `fresh@0.5.2` (`github.com/jshttp/fresh`) | `certifi@2026.10.23` (`github.com/certifi/python-certifi`) |
 | **Mean Dependency Scorecard** | 5.27 | 8.80 |
 | **Lowest Evaluated Dependencies** | `escape-html@1.0.3` (depth 1): **2.0**<br>`ee-first@1.1.1` (depth 2): **2.0** | `idna@3.20.0` (depth 1): **8.7** |
-| **OSV matches on dependency rows** | 9 (`qs`: 5, `body-parser`: 2, `path-to-regexp`: 2) | 0 |
-| **OSV matches on the root row** | 0 | 4 |
+| **Legacy OSV counts on dependency rows (unverified)** | 9 (`qs`: 5, `body-parser`: 2, `path-to-regexp`: 2) | 0 |
+| **Legacy OSV counts on the root row (unverified)** | 0 | 4 |
 
 ### Live CLI Summary Output (`npm/express@4.21.1`)
 
 ![Live Express CLI summary](docs/cli_summary.png)
 
-In the Express snapshot, the two lowest-scoring dependency rows each returned zero OSV matches. In the Requests snapshot, `certifi` had no Scorecard result, leaving one of four dependencies unevaluated. The saved Express Scorecard scans span 373 days.
+In the Express snapshot, the two lowest-scoring dependency rows each have a legacy zero OSV count with unverified lookup status. In the Requests snapshot, `certifi` had no Scorecard result, leaving one of four dependencies unevaluated. The saved Express Scorecard scans span 373 days.
 
 ---
 
@@ -179,7 +179,7 @@ In the Express snapshot, the two lowest-scoring dependency rows each returned ze
 
 ## Multi-Package, Multi-Ecosystem Dataset (`export_dataset.py`)
 
-To evaluate how Scorecard coverage, individual checks, scan staleness, and OSV exposure shift across transitive hops, the repository aggregates **13 saved snapshots** across **3 ecosystems** (**172 package rows**, **100% marked OSV evaluated in the exported dataset**):
+To evaluate how Scorecard coverage, individual checks, scan staleness, and OSV exposure shift across transitive hops, the repository aggregates **13 saved snapshots** across **3 ecosystems** (**172 package rows**, **132 explicitly OSV-evaluated rows and 40 legacy-unverified rows**):
 
 * **npm (6):** `express@4.21.1` (baseline), `koa@2.15.3`, `axios@1.7.9`, `helmet@8.0.0`, `chalk@5.3.0`, `dotenv@16.4.7` *(last three are zero-dependency controls)*
 * **PyPI (5):** `requests@2.32.3` (baseline), `httpx@0.28.1`, `flask@3.1.0`, `fastapi@0.115.6`, `pydantic@2.10.3`
@@ -208,15 +208,15 @@ Flask and HTTPX had higher observed means for transitive dependencies. Six roots
 
 ### Pooled results by recorded depth (`dataset/depth_summary.csv`)
 
-The table pools package rows across roots. Scan ages use each snapshot's collection date when available, and otherwise the latest recorded Scorecard date, as the reference. Go fallback depths are direct and indirect labels. OSV counts are sums across package rows and can include the same advisory on multiple rows.
+The table pools package rows across roots. Scan ages use each snapshot's collection date when available, and otherwise the latest recorded Scorecard date, as the reference. Go fallback depths are direct and indirect labels. OSV counts include only explicitly evaluated rows, are summed across package rows, and can include the same advisory on multiple rows.
 
 | Depth | Packages | Scorecard Evaluated | Coverage | Mean Scorecard | Min Scorecard | Median Scan Age | Scans > 90d | OSV matches |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **0 (Roots)** | 13 | 12 | 92.3% | **6.58** | 4.1 | 15.0d | 0.0% | 45 |
-| **1** | 92 | 83 | 90.2% | **5.47** | 2.0 | 15.0d | 16.9% | 48 |
+| **0 (Roots)** | 13 | 12 | 92.3% | **6.58** | 4.1 | 15.0d | 0.0% | 41 |
+| **1** | 92 | 83 | 90.2% | **5.47** | 2.0 | 15.0d | 16.9% | 39 |
 | **2** | 51 | 40 | 78.4% | **4.08** | 2.0 | 15.0d | 0.0% | 41 |
 | **3** | 16 | 11 | 68.8% | **4.56** | 2.0 | 22.0d | 18.2% | 0 |
-| **Total** | **172** | **146** | **84.9%** | — | **2.0** | — | — | **134** |
+| **Total** | **172** | **146** | **84.9%** | — | **2.0** | — | — | **121** |
 
 ### Check-Level Scorecard Breakdown by Depth (`dataset/check_depth_summary.csv`)
 
@@ -265,7 +265,7 @@ python3 -m unittest discover -v
 
 ![Offline unit test output](docs/unittest_output.png)
 
-The **20 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
+The **24 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
 
 ### 2. Run Live Analysis
 

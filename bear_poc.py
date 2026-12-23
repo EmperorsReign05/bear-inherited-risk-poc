@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import ssl
 import sys
 import time
@@ -447,8 +448,11 @@ def fetch_scorecard(repo: Optional[str]) -> Dict[str, Any]:
     status, data = http_json(f"{SCORECARD_API}/{repo}")
     if status == 404:
         return {"status": "unindexed_by_scorecard", "score": None, "checks": {}}
-    if status != 200 or not data:
+    if status != 200:
         return {"status": f"http_{status}", "score": None, "checks": {}}
+
+    if not isinstance(data, dict) or not isinstance(data.get("score"), (int, float)) or isinstance(data["score"], bool) or not math.isfinite(data["score"]) or not 0 <= data["score"] <= 10 or not isinstance(data.get("checks", []), list) or any(not isinstance(check, dict) for check in data.get("checks", [])):
+        return {"status": "invalid_response", "score": None, "checks": {}}
 
     checks = {
         c["name"]: c["score"]
@@ -459,6 +463,7 @@ def fetch_scorecard(repo: Optional[str]) -> Dict[str, Any]:
         "status": "evaluated",
         "score": data.get("score"),
         "date": data.get("date"),
+        "version": data.get("scorecard", {}).get("version") if isinstance(data.get("scorecard"), dict) else None,
         "checks": checks,
     }
 
@@ -728,6 +733,7 @@ def main() -> None:
             "repo": repo,
             "osv_vulns": osv["count"],
             "osv_status": osv["status"],
+            "osv_reason": osv.get("reason"),
             "scorecard": sc,
         }
         if "unique_advisory_groups" in osv:

@@ -3,10 +3,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from export_dataset import aggregate_snapshots
+from export_dataset import aggregate_snapshots, normalize_node
 
 
 class TestExportDataset(unittest.TestCase):
+    def test_legacy_numeric_osv_count_is_unverified(self) -> None:
+        row = normalize_node("npm/root@1", {"name": "a", "version": "1", "depth": 1, "osv_vulns": 0})
+        self.assertEqual(row["osv_status"], "legacy_unverified")
+        self.assertEqual(row["osv_vulns"], 0)
+
     def test_shared_dependencies_monorepo_checks_and_staleness(self) -> None:
         snap_a = {
             "summary": {

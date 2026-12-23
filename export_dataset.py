@@ -76,7 +76,7 @@ def normalize_node(root_package: str, node: dict[str, Any]) -> dict[str, Any]:
     osv_vulns = node.get("osv_vulns", node.get("osv_count"))
     osv_status = node.get("osv_status")
     if osv_status is None:
-        osv_status = "evaluated" if isinstance(osv_vulns, int) else "unknown"
+        osv_status = "legacy_unverified" if isinstance(osv_vulns, int) and not isinstance(osv_vulns, bool) else "unknown"
 
     pkg_name = node.get("package") or node.get("name") or ""
     version = node.get("version") or ""
@@ -95,6 +95,7 @@ def normalize_node(root_package: str, node: dict[str, Any]) -> dict[str, Any]:
         "scorecard_score": score,
         "scorecard_date": scan_date,
         "scorecard_status": sc_status,
+        "scorecard_version": (node.get("scorecard") or {}).get("version", "") if isinstance(node.get("scorecard"), dict) else "",
         "osv_status": osv_status,
         "osv_vulns": osv_vulns if isinstance(osv_vulns, int) else None,
         "checks": extract_scorecard_checks(node),
@@ -343,6 +344,7 @@ def main() -> None:
             "scorecard_score",
             "scorecard_date",
             "scorecard_status",
+            "scorecard_version",
             "osv_status",
             "osv_vulns",
         ],

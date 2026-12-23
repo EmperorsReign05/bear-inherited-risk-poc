@@ -12,6 +12,13 @@ import bear_poc
 
 
 class TestBearPoc(unittest.TestCase):
+    def test_scorecard_rejects_malformed_scores_and_preserves_version(self) -> None:
+        for score in (None, True, -1, 11, float("nan"), "5"):
+            with self.subTest(score=score), mock.patch.object(bear_poc, "http_json", return_value=(200, {"score": score})):
+                self.assertEqual(bear_poc.fetch_scorecard("github.com/a/b")["status"], "invalid_response")
+        with mock.patch.object(bear_poc, "http_json", return_value=(200, {"score": 7, "scorecard": {"version": "v5"}})):
+            self.assertEqual(bear_poc.fetch_scorecard("github.com/a/b")["version"], "v5")
+
     def test_malformed_osv_results_are_unknown(self) -> None:
         packages = [{"system": "npm", "name": "example", "version": "1"}]
         for vulns in (None, {}, [None], [{}], [{"id": ""}]):

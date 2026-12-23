@@ -7,6 +7,21 @@ from export_dataset import aggregate_snapshots, normalize_node
 
 
 class TestExportDataset(unittest.TestCase):
+    def test_shared_legacy_counts_remain_separate_from_evaluated_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for index, status in enumerate((None, "evaluated")):
+                node = {"system": "npm", "name": "shared", "version": "1", "depth": 1, "osv_vulns": 3 if status is None else 0}
+                if status:
+                    node["osv_status"] = status
+                snapshot = {"summary": {"root_package": f"npm/root{index}@1"}, "nodes": [node]}
+                path = Path(tmp) / f"{index}.json"
+                path.write_text(json.dumps(snapshot), encoding="utf-8")
+                paths.append(path)
+            row = aggregate_snapshots(paths)["shared_dependencies"][0]
+        self.assertEqual(row["max_osv_vulns"], 0)
+        self.assertEqual(row["max_legacy_osv_vulns"], 3)
+
     def test_depth_requires_a_saved_path_from_the_root(self) -> None:
         snapshot = {"summary": {"root_package": "npm/root@1", "graph_mode": "deps_dev_graph"},
                     "nodes": [{"system": "npm", "name": "root", "version": "1", "depth": 0},

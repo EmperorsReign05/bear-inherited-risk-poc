@@ -265,7 +265,7 @@ Selected checks have lower mean scores in deeper recorded groups, including `Mai
 | :--- | :--- |
 | `dataset/roots.csv` | Per-root summary with package-weighted vs. repo-deduplicated means and `scan_date_span_days` |
 | `dataset/packages.csv` | Flat relational table of all 172 analyzed package rows across all 13 snapshots |
-| `dataset/shared_dependencies.csv` | Shared dependencies appearing across 2+ root packages with hop-depth range and Scorecard scores |
+| `dataset/shared_dependencies.csv` | Shared dependencies with hop-depth range, Scorecard scores, and separate evaluated and legacy OSV counts |
 | `dataset/depth_summary.csv` | Coverage %, mean/min Scorecard, scan-age staleness (`median`, `>90d`), and OSV counts by depth |
 | `dataset/check_depth_summary.csv` | Per-check mean score, `% zero`, and `-1` unavailable counts grouped by hop depth |
 | `dataset/monorepo_fan_in.csv` | Multi-package repository fan-in groups within each root tree |
@@ -286,7 +286,7 @@ python3 -m unittest discover -v
 
 ![Offline unit test output](docs/unittest_output.png)
 
-The **30 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
+The **31 offline tests** cover analyzer behavior, snapshot export, and within-tree comparisons. GitHub Actions also checks the direct-scan table and regenerates `dataset/within_root_depth.csv` against the committed file.
 
 ### 2. Run Live Analysis
 

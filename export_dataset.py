@@ -219,7 +219,8 @@ def aggregate_snapshots(json_paths: list[Path]) -> dict[str, list[dict[str, Any]
                     "roots": set(),
                     "min_depth": row["depth"],
                     "max_depth": row["depth"],
-                    "osv_vulns_max": row["osv_vulns"],
+                    "osv_vulns_max": row["osv_vulns"] if row["osv_status"] == "evaluated" else None,
+                    "legacy_osv_vulns_max": row["osv_vulns"] if row["osv_status"] == "legacy_unverified" else None,
                 },
             )
             entry["roots"].add(root_pkg)
@@ -229,9 +230,12 @@ def aggregate_snapshots(json_paths: list[Path]) -> dict[str, list[dict[str, Any]
                 entry["repo"] = row["repo"]
             if entry["scorecard_score"] is None and row["scorecard_score"] is not None:
                 entry["scorecard_score"] = row["scorecard_score"]
-            if row["osv_vulns"] is not None:
+            if row["osv_status"] == "evaluated" and row["osv_vulns"] is not None:
                 prev = entry["osv_vulns_max"]
                 entry["osv_vulns_max"] = row["osv_vulns"] if prev is None else max(prev, row["osv_vulns"])
+            if row["osv_status"] == "legacy_unverified" and row["osv_vulns"] is not None:
+                prev = entry["legacy_osv_vulns_max"]
+                entry["legacy_osv_vulns_max"] = row["osv_vulns"] if prev is None else max(prev, row["osv_vulns"])
 
     shared_rows: list[dict[str, Any]] = []
     for entry in dep_to_roots.values():
@@ -246,6 +250,7 @@ def aggregate_snapshots(json_paths: list[Path]) -> dict[str, list[dict[str, Any]
                     "min_depth": entry["min_depth"],
                     "max_depth": entry["max_depth"],
                     "max_osv_vulns": "" if entry["osv_vulns_max"] is None else entry["osv_vulns_max"],
+                    "max_legacy_osv_vulns": "" if entry["legacy_osv_vulns_max"] is None else entry["legacy_osv_vulns_max"],
                     "root_packages": "; ".join(sorted(entry["roots"])),
                 }
             )
@@ -386,6 +391,7 @@ def main() -> None:
             "min_depth",
             "max_depth",
             "max_osv_vulns",
+            "max_legacy_osv_vulns",
             "root_packages",
         ],
     )

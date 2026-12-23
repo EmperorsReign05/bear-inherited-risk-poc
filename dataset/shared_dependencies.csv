@@ -1,31 +1,31 @@
-system,package,repo,scorecard_score,shared_across_roots,min_depth,max_depth,max_osv_vulns,root_packages
-pypi,idna,github.com/kjd/idna,8.7,3,1,3,0,pypi/fastapi@0.115.6; pypi/httpx@0.28.1; pypi/requests@2.32.3
-pypi,typing-extensions,github.com/python/typing_extensions,8.7,3,1,2,0,pypi/fastapi@0.115.6; pypi/httpx@0.28.1; pypi/pydantic@2.10.3
-go,gopkg.in/yaml.v3,,,2,1,1,0,go/github.com/gin-gonic/gin@v1.10.0; go/github.com/spf13/cobra@v1.8.1
-npm,accepts,github.com/jshttp/accepts,6.7,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,content-disposition,github.com/jshttp/content-disposition,6.4,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,content-type,github.com/jshttp/content-type,7.4,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,debug,github.com/visionmedia/debug,2.8,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,depd,github.com/dougwilson/nodejs-depd,2.8,2,1,2,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,destroy,github.com/stream-utils/destroy,2.8,2,1,2,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,ee-first,github.com/jonathanong/ee-first,2.0,2,2,2,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,encodeurl,github.com/pillarjs/encodeurl,6.3,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,es-errors,github.com/ljharb/es-errors,,2,3,3,0,npm/axios@1.7.9; npm/koa@2.15.3
-npm,escape-html,github.com/component/escape-html,2.0,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,fresh,github.com/jshttp/fresh,,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,get-intrinsic,github.com/ljharb/get-intrinsic,3.8,2,3,3,0,npm/axios@1.7.9; npm/koa@2.15.3
-npm,has-tostringtag,github.com/inspect-js/has-tostringtag,3.8,2,2,3,0,npm/axios@1.7.9; npm/koa@2.15.3
-npm,http-errors,github.com/jshttp/http-errors,7.2,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,mime-db,github.com/jshttp/mime-db,6.6,2,3,3,0,npm/axios@1.7.9; npm/koa@2.15.3
-npm,mime-types,github.com/jshttp/mime-types,6.9,2,2,2,0,npm/axios@1.7.9; npm/koa@2.15.3
-npm,on-finished,github.com/jshttp/on-finished,7.2,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,parseurl,github.com/pillarjs/parseurl,6.2,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,safe-buffer,github.com/feross/safe-buffer,2.5,2,1,2,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,setprototypeof,github.com/wesleytodd/setprototypeof,3.2,2,1,2,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,statuses,github.com/jshttp/statuses,7.1,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,type-is,github.com/jshttp/type-is,6.8,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-npm,vary,github.com/jshttp/vary,6.0,2,1,1,0,npm/express@4.21.1; npm/koa@2.15.3
-pypi,annotated-types,github.com/annotated-types/annotated-types,5.2,2,1,2,0,pypi/fastapi@0.115.6; pypi/pydantic@2.10.3
-pypi,anyio,github.com/agronholm/anyio,5.4,2,1,2,0,pypi/fastapi@0.115.6; pypi/httpx@0.28.1
-pypi,certifi,github.com/certifi/python-certifi,6.7,2,1,1,0,pypi/httpx@0.28.1; pypi/requests@2.32.3
-pypi,pydantic-core,github.com/pydantic/pydantic,6.8,2,1,2,0,pypi/fastapi@0.115.6; pypi/pydantic@2.10.3
+system,package,repo,scorecard_score,shared_across_roots,min_depth,max_depth,max_osv_vulns,max_legacy_osv_vulns,root_packages
+pypi,idna,github.com/kjd/idna,8.7,3,1,3,0,0,pypi/fastapi@0.115.6; pypi/httpx@0.28.1; pypi/requests@2.32.3
+pypi,typing-extensions,github.com/python/typing_extensions,8.7,3,1,2,0,,pypi/fastapi@0.115.6; pypi/httpx@0.28.1; pypi/pydantic@2.10.3
+go,gopkg.in/yaml.v3,,,2,1,1,0,,go/github.com/gin-gonic/gin@v1.10.0; go/github.com/spf13/cobra@v1.8.1
+npm,accepts,github.com/jshttp/accepts,6.7,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,content-disposition,github.com/jshttp/content-disposition,6.4,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,content-type,github.com/jshttp/content-type,7.4,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,debug,github.com/visionmedia/debug,2.8,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,depd,github.com/dougwilson/nodejs-depd,2.8,2,1,2,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,destroy,github.com/stream-utils/destroy,2.8,2,1,2,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,ee-first,github.com/jonathanong/ee-first,2.0,2,2,2,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,encodeurl,github.com/pillarjs/encodeurl,6.3,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,es-errors,github.com/ljharb/es-errors,,2,3,3,0,,npm/axios@1.7.9; npm/koa@2.15.3
+npm,escape-html,github.com/component/escape-html,2.0,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,fresh,github.com/jshttp/fresh,,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,get-intrinsic,github.com/ljharb/get-intrinsic,3.8,2,3,3,0,,npm/axios@1.7.9; npm/koa@2.15.3
+npm,has-tostringtag,github.com/inspect-js/has-tostringtag,3.8,2,2,3,0,,npm/axios@1.7.9; npm/koa@2.15.3
+npm,http-errors,github.com/jshttp/http-errors,7.2,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,mime-db,github.com/jshttp/mime-db,6.6,2,3,3,0,,npm/axios@1.7.9; npm/koa@2.15.3
+npm,mime-types,github.com/jshttp/mime-types,6.9,2,2,2,0,,npm/axios@1.7.9; npm/koa@2.15.3
+npm,on-finished,github.com/jshttp/on-finished,7.2,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,parseurl,github.com/pillarjs/parseurl,6.2,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,safe-buffer,github.com/feross/safe-buffer,2.5,2,1,2,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,setprototypeof,github.com/wesleytodd/setprototypeof,3.2,2,1,2,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,statuses,github.com/jshttp/statuses,7.1,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,type-is,github.com/jshttp/type-is,6.8,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+npm,vary,github.com/jshttp/vary,6.0,2,1,1,0,0,npm/express@4.21.1; npm/koa@2.15.3
+pypi,annotated-types,github.com/annotated-types/annotated-types,5.2,2,1,2,0,,pypi/fastapi@0.115.6; pypi/pydantic@2.10.3
+pypi,anyio,github.com/agronholm/anyio,5.4,2,1,2,0,,pypi/fastapi@0.115.6; pypi/httpx@0.28.1
+pypi,certifi,github.com/certifi/python-certifi,6.7,2,1,1,0,0,pypi/httpx@0.28.1; pypi/requests@2.32.3
+pypi,pydantic-core,github.com/pydantic/pydantic,6.8,2,1,2,0,,pypi/fastapi@0.115.6; pypi/pydantic@2.10.3

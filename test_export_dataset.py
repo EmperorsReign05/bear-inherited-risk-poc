@@ -38,6 +38,8 @@ class TestExportDataset(unittest.TestCase):
         row = normalize_node("npm/root@1", {"name": "a", "version": "1", "depth": 1, "osv_vulns": 0})
         self.assertEqual(row["osv_status"], "legacy_unverified")
         self.assertEqual(row["osv_vulns"], 0)
+        failed = normalize_node("npm/root@1", {"name": "a", "depth": 1, "osv_status": "unknown", "osv_reason": "http_503"})
+        self.assertEqual(failed["osv_reason"], "http_503")
 
     def test_shared_dependencies_monorepo_checks_and_staleness(self) -> None:
         snap_a = {
